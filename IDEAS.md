@@ -19,6 +19,10 @@ Marks: ★ = you love it · ? = maybe, decide later · (designer) = needs models
 3. **Towns from the designer's models:** huts → timber → stone → brick → apartments → skyscrapers by age; castles, cathedrals, temples and factories as landmarks; the designer's walls and towers ring the town by its Fortify level.
 4. **Neighbouring towns merge into one city mass** (looks only; the simulation stays the same).
 5. Start **day and night** (see below).
+6. **War Room touch-up (top priority).** It looks like Lego: flat colours, flat light. Keep the model under ~30k triangles and add the detail with textures and light instead:
+   - Texture made in the shader (no new files): wood grain on the table and chairs, veined marble floor, woven carpet, worn gold on the brass, stone blocks on the walls.
+   - Dramatic lighting: darker hall, warm candle pools on the table that cast real shadows, light falling in shafts from the windows, the far corners fading into shadow.
+   - Ask the designer for small texture images (wood, marble, carpet, stone) if the shader versions aren't enough.
 
 ---
 
