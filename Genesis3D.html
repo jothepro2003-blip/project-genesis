@@ -48101,8 +48101,8 @@ void main() {
     stacks = mk(cyl2, std(0.9), 6e3);
     keeps = mk(box2, std(0.75), 8e3);
     flags = mk(mergeGeos([[flag, [1, 1, 1]], [pole, [0.25, 0.2, 0.15]]]), new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: 1118481 }), 4e3);
-    wallsM = mk(box2, std(0.9), 24e3);
-    wallTops = mk(box2, glowMat({ roughness: 0.5, metalness: 0.3 }), 24e3);
+    wallsM = mk(box2, std(0.9), 4e4);
+    wallTops = mk(box2, glowMat({ roughness: 0.5, metalness: 0.3 }), 4e4);
     towersM = mk(cyl2, std(0.85), 12e3);
     towerCaps = mk(coneG, glowMat({ roughness: 0.45, metalness: 0.3 }), 12e3);
     const pz2 = new CylinderGeometry(1, 1.04, 0.5, 24);
@@ -48181,7 +48181,10 @@ void main() {
     _cityPop = pop;
     _cityT = now;
     const C = { h: 0, r: 0, g: 0, hu: 0, hr: 0, cp: 0, gl: 0, dm: 0, st: 0, k: 0, f: 0, w: 0, wt: 0, t: 0, tc: 0, p: 0, wd: 0 };
+    const want = {};
+    G3._cityUse = () => Object.keys(want).filter((k) => want[k] > (C[k] || 0)).map((k) => [k, want[k], C[k]]);
     const set = (m, key, x, y, z, sx, sy, sz, rot, c) => {
+      want[key] = (want[key] || 0) + 1;
       const n = C[key] || 0;
       if (n >= m.instanceMatrix.count) return;
       tmpM.compose(tmpV.set(x, y, z), tmpQ.setFromAxisAngle(Object3D.DEFAULT_UP, rot), tmpS.set(sx, sy, sz));
@@ -48217,7 +48220,9 @@ void main() {
         const px2 = cx + Math.cos(a) * r, py2 = cy + Math.sin(a) * r;
         const centre = 1 - r / ((0.12 + 0.14 * Math.sqrt(n)) * CS);
         const h1 = hash2(c.id, k), h2 = hash2(k, c.id), h3 = hash2(c.id + 7, k), shade = 0.85 + hash2(k, c.id + 1) * 0.25;
-        const gy = hAt(px2, py2) - 0.02, rot = Math.round(a / 1.5708) * 1.5708 + (hash2(k, 3) - 0.5) * 0.3;
+        const gy = hAt(px2, py2) - 0.02;
+        if (gy < 0) continue;
+        const rot = Math.round(a / 1.5708) * 1.5708 + (hash2(k, 3) - 0.5) * 0.3;
         if (useM) {
           let name, ms = 0.026 * (0.88 + h1 * 0.25), sy = 0.9 + h3 * 0.25;
           if (era <= 1) name = "house_hut";
@@ -48311,10 +48316,10 @@ void main() {
         for (let ring = 0; ring < rings; ring++) {
           const outer = ring === 1, R0 = rmax + 0.17 + ring * 0.2, tierH = outer ? tier - 2 : tier;
           const hgt = 0.06 + tierH * 0.04 + wl * 0.012, th = 0.035 + tierH * 0.013;
-          const seg = Math.round((20 + tier * 2) * (R0 / 0.8 + 0.4)), towersN = 3 + Math.round(tierH * 1.6), stride = Math.max(1, Math.round(seg / towersN));
+          const seg = Math.round((20 + tier * 2) * (R0 / 0.8 + 0.4) * (useM && !palisade ? 0.7 : 1)), towersN = 3 + Math.round(tierH * 1.6), stride = Math.max(1, Math.round(seg / towersN));
           for (let k = 0; k < seg; k++) {
             const a0 = k / seg * 6.2832, a1 = (k + 1) / seg * 6.2832, x0 = cx + Math.cos(a0) * R0, y0 = cy + Math.sin(a0) * R0, x1 = cx + Math.cos(a1) * R0, y1 = cy + Math.sin(a1) * R0;
-            const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, len = Math.hypot(x1 - x0, y1 - y0) + 0.015, g = Math.min(hAt(x0, y0), hAt(x1, y1), hAt(mx, my)) - 0.03, rot = -Math.atan2(y1 - y0, x1 - x0);
+            const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, len = Math.hypot(x1 - x0, y1 - y0) + 0.015, g = Math.max(-0.06, Math.min(hAt(x0, y0), hAt(x1, y1), hAt(mx, my)) - 0.03), rot = -Math.atan2(y1 - y0, x1 - x0);
             const sh = 0.9 + hash2(c.id + ring, k) * 0.15;
             if (useM && !palisade) {
               const wn = ["", "wall_stone", "wall_brick", "wall_concrete"][sty], T = TM[wn];
@@ -48324,7 +48329,7 @@ void main() {
               if (!palisade && tier > 0) set(wallTops, "wt", mx, g + hgt + 0.04, my, len, 0.018 + tier * 3e-3, th * 1.25, rot, tc);
             }
             if (k % (useM && sty === 3 ? stride * 2 : stride) === 0) {
-              const tw = (0.05 + tierH * 0.011) * 1.6, tH = hgt * 1.45 + 0.07 + tierH * 0.02, tg = hAt(x0, y0) - 0.03;
+              const tw = (0.05 + tierH * 0.011) * 1.6, tH = hgt * 1.45 + 0.07 + tierH * 0.02, tg = Math.max(-0.06, hAt(x0, y0) - 0.03);
               if (useM && !palisade) {
                 const tn = ["", "tower_stone", "tower_brick", "tower_concrete"][sty];
                 putM(tn, x0, tg, y0, tH * (sty === 3 ? 1.15 : 1.3) / TM[tn].h, 1, k, 0.95, tier > 0 ? tc : civC);
@@ -49102,9 +49107,9 @@ void main() {
     bld_cathedral: 800,
     bld_factory: 800,
     bld_skyscraper: 1500,
-    wall_stone: 14e3,
-    wall_brick: 14e3,
-    wall_concrete: 14e3,
+    wall_stone: 26e3,
+    wall_brick: 26e3,
+    wall_concrete: 26e3,
     tower_stone: 5e3,
     tower_brick: 5e3,
     tower_concrete: 5e3

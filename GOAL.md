@@ -147,3 +147,9 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
 ## Patch 7.6: islands all the way round (2026-12-12)
 - The islands beyond the map edge are spread evenly round all four sides and the corners, so the horizon has land whichever way the camera turns.
 - Removed the unused screenshots folder.
+
+## Patch 7.7: every walled town shows its walls (2026-12-12)
+- Bug: some Gold and Platinum towns had no walls. Two causes:
+  - The 3D view could only draw a fixed number of wall pieces. A large late-game world asked for more (about 22,000 concrete pieces against room for 14,000; 28,000 plain blocks against 24,000), and the towns drawn last silently lost theirs. The limits are raised, and the designer's walls use about 30% fewer, longer segments.
+  - Next to a lake or the sea, part of the ring (and some houses) sat below the water. Walls now stand in the water like a harbour wall, and houses are not placed under water.
+- `G3._cityUse()` lists any piece type that runs out of room (empty when all is well).

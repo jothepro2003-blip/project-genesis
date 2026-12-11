@@ -658,8 +658,8 @@ function buildCityMeshes() {
   stacks = mk(cyl, std(0.9), 6000);
   keeps = mk(box, std(0.75), 8000);
   flags = mk(mergeGeos([[flag, [1, 1, 1]], [pole, [0.25, 0.2, 0.15]]]), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: 0x111111 }), 4000);
-  wallsM = mk(box, std(0.9), 24000);
-  wallTops = mk(box, glowMat({ roughness: 0.5, metalness: 0.3 }), 24000);
+  wallsM = mk(box, std(0.9), 40000);
+  wallTops = mk(box, glowMat({ roughness: 0.5, metalness: 0.3 }), 40000);
   towersM = mk(cyl, std(0.85), 12000);
   towerCaps = mk(coneG, glowMat({ roughness: 0.45, metalness: 0.3 }), 12000);
   const pz = new THREE.CylinderGeometry(1, 1.04, 0.5, 24); pz.translate(0, -0.22, 0);
@@ -703,7 +703,8 @@ function updateCities(force) {
   const [sig, pop] = citySig(), now = performance.now(); townGround();
   if (!force && (now - _cityT < 2000 || (sig === _citySig && (pop === _cityPop || now - _cityT < 4000)))) return false; _citySig = sig; _cityPop = pop; _cityT = now;
   const C = { h: 0, r: 0, g: 0, hu: 0, hr: 0, cp: 0, gl: 0, dm: 0, st: 0, k: 0, f: 0, w: 0, wt: 0, t: 0, tc: 0, p: 0, wd: 0 };
-  const set = (m, key, x, y, z, sx, sy, sz, rot, c) => { const n = C[key] || 0; if (n >= m.instanceMatrix.count) return; tmpM.compose(tmpV.set(x, y, z), tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot), tmpS.set(sx, sy, sz)); m.setMatrixAt(n, tmpM); m.setColorAt(n, tmpC.setRGB(c[0], c[1], c[2])); C[key] = n + 1; };
+  const want = {}; G3._cityUse = () => Object.keys(want).filter(k => want[k] > (C[k] || 0)).map(k => [k, want[k], C[k]]);
+  const set = (m, key, x, y, z, sx, sy, sz, rot, c) => { want[key] = (want[key] || 0) + 1; const n = C[key] || 0; if (n >= m.instanceMatrix.count) return; tmpM.compose(tmpV.set(x, y, z), tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot), tmpS.set(sx, sy, sz)); m.setMatrixAt(n, tmpM); m.setColorAt(n, tmpC.setRGB(c[0], c[1], c[2])); C[key] = n + 1; };
   const CS = 1.35;
   const useM = townModelsOK && _qLevel <= 1; // the designer's buildings on High and Ultra (Auto while the computer keeps up)
   const putM = (name, x, y, z, sc, sy, rot, shade, tint) => { const T = TM[name]; if (T.body) set(T.body, name, x, y, z, sc, sc * sy, sc, rot, [shade, shade, shade]); if (T.tint) set(T.tint, name + '+', x, y, z, sc, sc * sy, sc, rot, tint); return T.h * sc * sy; };
@@ -724,7 +725,8 @@ function updateCities(force) {
       const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
       const centre = 1 - r / ((0.12 + 0.14 * Math.sqrt(n)) * CS);
       const h1 = hash2(c.id, k), h2 = hash2(k, c.id), h3 = hash2(c.id + 7, k), shade = 0.85 + hash2(k, c.id + 1) * 0.25;
-      const gy = hAt(px, py) - 0.02, rot = Math.round(a / 1.5708) * 1.5708 + (hash2(k, 3) - 0.5) * 0.3;
+      const gy = hAt(px, py) - 0.02; if (gy < 0.0) continue; // no houses under the sea or a lake
+      const rot = Math.round(a / 1.5708) * 1.5708 + (hash2(k, 3) - 0.5) * 0.3;
       if (useM) { // the designer's houses, by age: huts, timber, stone, brick, apartment blocks, towers in the middle
         let name, ms = 0.026 * (0.88 + h1 * 0.25), sy = 0.9 + h3 * 0.25;
         if (era <= 1) name = 'house_hut';
@@ -791,10 +793,10 @@ function updateCities(force) {
       for (let ring = 0; ring < rings; ring++) {
         const outer = ring === 1, R0 = rmax + 0.17 + ring * 0.2, tierH = outer ? tier - 2 : tier;
         const hgt = 0.06 + tierH * 0.04 + wl * 0.012, th = 0.035 + tierH * 0.013;
-        const seg = Math.round((20 + tier * 2) * (R0 / 0.8 + 0.4)), towersN = 3 + Math.round(tierH * 1.6), stride = Math.max(1, Math.round(seg / towersN));
+        const seg = Math.round((20 + tier * 2) * (R0 / 0.8 + 0.4) * (useM && !palisade ? 0.7 : 1)), towersN = 3 + Math.round(tierH * 1.6), stride = Math.max(1, Math.round(seg / towersN));
         for (let k = 0; k < seg; k++) {
           const a0 = k / seg * 6.2832, a1 = (k + 1) / seg * 6.2832, x0 = cx + Math.cos(a0) * R0, y0 = cy + Math.sin(a0) * R0, x1 = cx + Math.cos(a1) * R0, y1 = cy + Math.sin(a1) * R0;
-          const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, len = Math.hypot(x1 - x0, y1 - y0) + 0.015, g = Math.min(hAt(x0, y0), hAt(x1, y1), hAt(mx, my)) - 0.03, rot = -Math.atan2(y1 - y0, x1 - x0);
+          const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, len = Math.hypot(x1 - x0, y1 - y0) + 0.015, g = Math.max(-0.06, Math.min(hAt(x0, y0), hAt(x1, y1), hAt(mx, my)) - 0.03), rot = -Math.atan2(y1 - y0, x1 - x0);
           const sh = 0.9 + hash2(c.id + ring, k) * 0.15;
           if (useM && !palisade) { const wn = ['', 'wall_stone', 'wall_brick', 'wall_concrete'][sty], T = TM[wn]; set(T.body, wn, mx, g, my, len * 1.04 / T.w, (hgt + 0.06) / T.h, th * 1.6 / T.d, rot, [sh, sh, sh]); }
           else {
@@ -802,7 +804,7 @@ function updateCities(force) {
             if (!palisade && tier > 0) set(wallTops, 'wt', mx, g + hgt + 0.04, my, len, 0.018 + tier * 0.003, th * 1.25, rot, tc);
           }
           if (k % (useM && sty === 3 ? stride * 2 : stride) === 0) {
-            const tw = (0.05 + tierH * 0.011) * 1.6, tH = hgt * 1.45 + 0.07 + tierH * 0.02, tg = hAt(x0, y0) - 0.03;
+            const tw = (0.05 + tierH * 0.011) * 1.6, tH = hgt * 1.45 + 0.07 + tierH * 0.02, tg = Math.max(-0.06, hAt(x0, y0) - 0.03);
             if (useM && !palisade) { const tn = ['', 'tower_stone', 'tower_brick', 'tower_concrete'][sty]; putM(tn, x0, tg, y0, tH * (sty === 3 ? 1.15 : 1.3) / TM[tn].h, 1, k, 0.95, tier > 0 ? tc : civC); continue; }
             set(towersM, 't', x0, tg, y0, tw, tH, tw, 0, mat.map(v => v * 0.95));
             set(towerCaps, 'tc', x0, tg + tH, y0, tw * 0.95, palisade ? tw * 0.9 : 0.05 + tier * 0.02, tw * 0.95, 0, tier > 0 ? tc : mat);
@@ -1241,7 +1243,7 @@ function fitParts(parts, rotY, scale) { for (const [g] of parts) { g.rotateY(rot
 // Each model becomes two instanced meshes: its body, and the parts that take a colour per town (the roofs take
 // a little of the nation's colour, banners on towers and castles the nation's or the defence rank's colour).
 const TOWN_MODELS = { house_hut: 9000, house_timber: 9000, house_stone: 9000, house_brick: 9000, house_apartment: 6000, bld_temple: 800, bld_castle: 800, bld_cathedral: 800, bld_factory: 800, bld_skyscraper: 1500,
-  wall_stone: 14000, wall_brick: 14000, wall_concrete: 14000, tower_stone: 5000, tower_brick: 5000, tower_concrete: 5000 };
+  wall_stone: 26000, wall_brick: 26000, wall_concrete: 26000, tower_stone: 5000, tower_brick: 5000, tower_concrete: 5000 };
 const TM = {}; let townModelsOK = false;
 function loadTownModels() {
   for (const name of Object.keys(TOWN_MODELS)) loadAsset(name, M_ => {
