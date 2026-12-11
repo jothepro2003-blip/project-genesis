@@ -27,7 +27,7 @@ Marks: ★ = you love it · ? = maybe, decide later · (designer) = needs models
 ---
 
 ## Waiting on the designer
-- **War Room v2:** baked base colour, three.js GLB, same dimensions as v1 (prompt sent 2026-12-12).
+- ✔ **War Room v2** is in (Patch 7.8). Graded too dark ("toasty"); the game lifts it a little, but the real fix is a lighter grade from the designer (notes sent 2026-12-12). Still to add in game: light beams through the windows (the bake can't carry them).
 - ✔ **Concrete wall redesign:** arrived 2026-12-12 with a matching tower (Patch 7.5).
 
 ## Found while testing

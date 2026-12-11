@@ -49575,6 +49575,8 @@ void main() {
     return g;
   }
   var roomGLB = { want: false, hall: null, table: null, props: null };
+  var ROOM_GAIN = 1.1;
+  var uRoomLift = { value: 0.72 };
   function loadRoom() {
     if (roomGLB.want || location.protocol === "file:") return;
     roomGLB.want = true;
@@ -49599,7 +49601,7 @@ void main() {
       const geo = o.geometry.clone();
       geo.applyMatrix4(o.matrixWorld);
       geo.applyMatrix4(xf);
-      for (const a of Object.keys(geo.attributes)) if (a !== "position" && a !== "normal" && !(a === "uv" && m.map)) geo.deleteAttribute(a);
+      for (const a of Object.keys(geo.attributes)) if (a !== "position" && a !== "normal" && !(a === "uv" && m.map) && !(a === "color" && /^team/i.test(m.name || ""))) geo.deleteAttribute(a);
       const g2 = geo.index ? geo.toNonIndexed() : geo;
       if (!g2.attributes.normal) g2.computeVertexNormals();
       g2.computeBoundingBox();
@@ -49732,11 +49734,23 @@ void main() {
     const add = (root, xf) => {
       for (const { m, geo, boxes } of mergeByMaterial(root, xf)) {
         const name = (m.name || "").toLowerCase(), col = m.color ? m.color.clone() : new Color(11184810);
+        if (/^warroom_/.test(name)) {
+          const mat2 = new MeshBasicMaterial({ map: m.map, side: m.side });
+          mat2.color.setScalar(ROOM_GAIN);
+          mat2.onBeforeCompile = (sh) => {
+            sh.uniforms.uLift = uRoomLift;
+            sh.fragmentShader = "uniform float uLift;\n" + sh.fragmentShader.replace("#include <map_fragment>", "#include <map_fragment>\n diffuseColor.rgb = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(uLift));");
+          };
+          g.add(new Mesh(geo, mat2));
+          g.userData.baked = true;
+          continue;
+        }
         const mat = new MeshStandardMaterial({ color: col, roughness: m.roughness != null ? m.roughness : 0.8, metalness: m.metalness || 0, map: m.map || null, side: m.side });
         if (name === "team") {
           const c = civs[teamN++ % Math.max(1, civs.length)];
           if (c && c.color) mat.color.setRGB(lin(c.color[0]), lin(c.color[1]), lin(c.color[2]));
           mat.side = DoubleSide;
+          if (geo.attributes.color) mat.vertexColors = true;
         }
         if (name === "window") {
           mat.emissive.set(16773852);
@@ -49766,9 +49780,29 @@ void main() {
     };
     const xfRoom = new Matrix4().compose(new Vector3(W / 2, floorY, H / 2), new Quaternion(), new Vector3(k, k, k));
     const xfTable = new Matrix4().compose(new Vector3(W / 2, top, H / 2), new Quaternion(), new Vector3(k, k, H / 0.66));
+    const props = roomGLB.props.clone(), sz = H / 0.66 / k;
+    {
+      const ctr = (o) => {
+        o.geometry.computeBoundingBox();
+        return o.geometry.boundingBox.getCenter(new Vector3());
+      }, cand = [];
+      props.traverse((o) => {
+        if (!o.isMesh) return;
+        const c = ctr(o);
+        if (/^candle_table/i.test(o.name)) {
+          o.position.z += c.z * (sz - 1);
+          cand.push(c);
+        } else if (/^chair_0[1-6]/i.test(o.name)) o.position.z += Math.sign(c.z) * (sz - 1) * 0.63;
+      });
+      props.traverse((o) => {
+        if (!o.isMesh || !/^flame/i.test(o.name)) return;
+        const c = ctr(o);
+        if (cand.some((d) => Math.hypot(d.x - c.x, d.z - c.z) < 0.08)) o.position.z += c.z * (sz - 1);
+      });
+    }
     add(roomGLB.hall, xfRoom);
     add(roomGLB.table, xfTable);
-    add(roomGLB.props, xfRoom);
+    add(props, xfRoom);
     const lights = [];
     for (const [x, z] of [[-0.7, -0.53], [0.7, -0.53], [-0.7, 0.53], [0.7, 0.53]]) {
       const L = new PointLight(16752714, 260, k * 1.2, 1.6);

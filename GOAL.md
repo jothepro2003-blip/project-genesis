@@ -153,3 +153,10 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
   - The 3D view could only draw a fixed number of wall pieces. A large late-game world asked for more (about 22,000 concrete pieces against room for 14,000; 28,000 plain blocks against 24,000), and the towns drawn last silently lost theirs. The limits are raised, and the designer's walls use about 30% fewer, longer segments.
   - Next to a lake or the sea, part of the ring (and some houses) sat below the water. Walls now stand in the water like a harbour wall, and houses are not placed under water.
 - `G3._cityUse()` lists any piece type that runs out of room (empty when all is well).
+
+## Patch 7.8: War Room v2 (2026-12-12)
+- The designer's v2 room replaces v1: hall, table and props with lighting baked in (low sun through the windows, candle light, shadowed corners), drawn unlit as the designer intended. About 15,000 triangles.
+- The bake came out dark, so the game brightens it slightly and lifts the shadows (`G3.roomGain`, `G3.roomLift`; defaults 1.1 and 0.72).
+- The banners take the nations' colours with the designer's baked fold shading under them; the candle flames still flicker.
+- When the table is stretched to the map's shape, the long-side chairs and the table candles (and their flames) move out with it.
+- The models live in `assets/`, and the designer's notes are in `assets/room_README.md`. The duplicate `RoomStuff/` folder is gone.
