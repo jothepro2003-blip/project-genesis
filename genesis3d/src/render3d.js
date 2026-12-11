@@ -529,15 +529,17 @@ function mergeGeos(list) { // non-indexed merge with a per-part colour attribute
   for (const [g0, c, lf] of list) { const g = g0.index ? g0.toNonIndexed() : g0; g.computeVertexNormals(); const p = g.attributes.position.array, n = g.attributes.normal.array; for (let i = 0; i < p.length; i++) { P.push(p[i]); N.push(n[i]); } for (let i = 0; i < p.length / 3; i++) { C.push(c[0], c[1], c[2]); L.push(lf || 0); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('leaf', new THREE.Float32BufferAttribute(L, 1)); return g;
 }
+const uLeafDetail = { value: 1 };
 function foliageMat() { // leaves: clumps of light and shade, darker deep inside the crown, small bumps that catch the sun
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
   m.onBeforeCompile = sh => {
+    sh.uniforms.uLeafDetail = uLeafDetail;
     sh.vertexShader = 'attribute float leaf; varying float vLeaf; varying vec3 vTP; varying float vLy;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vLeaf = leaf; vLy = position.y; vTP = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;');
-    sh.fragmentShader = 'varying float vLeaf; varying vec3 vTP; varying float vLy;\nfloat fh(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7)))*43758.5453); }\nfloat fn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(mix(fh(i), fh(i+vec3(1,0,0)), f.x), mix(fh(i+vec3(0,1,0)), fh(i+vec3(1,1,0)), f.x), f.y), mix(mix(fh(i+vec3(0,0,1)), fh(i+vec3(1,0,1)), f.x), mix(fh(i+vec3(0,1,1)), fh(i+vec3(1,1,1)), f.x), f.y), f.z); }\n'
+    sh.fragmentShader = 'varying float vLeaf; varying vec3 vTP; varying float vLy; uniform float uLeafDetail;\nfloat fh(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7)))*43758.5453); }\nfloat fn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(mix(fh(i), fh(i+vec3(1,0,0)), f.x), mix(fh(i+vec3(0,1,0)), fh(i+vec3(1,1,0)), f.x), f.y), mix(mix(fh(i+vec3(0,0,1)), fh(i+vec3(1,0,1)), f.x), mix(fh(i+vec3(0,1,1)), fh(i+vec3(1,1,1)), f.x), f.y), f.z); }\n'
       + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      if (vLeaf > 0.5) { float n = fn(vTP*38.0)*0.6 + fn(vTP*90.0)*0.4; diffuseColor.rgb *= (0.62 + n*0.6) * mix(0.55, 1.12, smoothstep(0.14, 0.5, vLy)); }
+      if (vLeaf > 0.5) { float n = fn(vTP*55.0); diffuseColor.rgb *= (0.62 + n*0.6) * mix(0.55, 1.12, smoothstep(0.14, 0.5, vLy)); }
       else diffuseColor.rgb *= 0.8 + 0.4*fn(vTP*vec3(140.0, 30.0, 140.0));`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      if (vLeaf > 0.5) { float e = 0.01; vec3 q = vTP*55.0; vec3 gr = vec3(fn(q + vec3(1,0,0)) - fn(q - vec3(1,0,0)), fn(q + vec3(0,1,0)) - fn(q - vec3(0,1,0)), fn(q + vec3(0,0,1)) - fn(q - vec3(0,0,1))); normal = normalize(normal - (viewMatrix * vec4(gr*0.6, 0.0)).xyz); }`);
+      if (vLeaf > 0.5 && uLeafDetail > 0.5) { vec3 q = vTP*55.0; float c0 = fn(q); vec3 gr = vec3(fn(q + vec3(0.7,0,0)) - c0, fn(q + vec3(0,0.7,0)) - c0, fn(q + vec3(0,0,0.7)) - c0); normal = normalize(normal - (viewMatrix * vec4(gr*0.8, 0.0)).xyz); }`);
   };
   return m;
 }
@@ -949,7 +951,7 @@ function updateClouds(dt, zoomT) {
 // Close up, tufts of grass stand on the meadows and sway in the wind. They are placed on a fixed lattice around
 // the point the camera looks at, entirely on the graphics card: each tuft reads the ground's height and colour
 // from textures, so the CPU does no work per tuft. Far out, or on a slow machine, there is no grass at all.
-let grass = null; const GR = { sp: 0.1, half: 11 };
+let grass = null; const GR = { sp: 0.11, half: 9.5 };
 const GRASS_D = () => { const d = {}; d[B.GRASS] = 1; d[B.PLAINS] = 0.85; d[B.SAVANNA] = 0.7; d[B.HILLS] = 0.75; d[B.TUNDRA] = 0.35; d[B.SWAMP] = 0.6; d[B.FOREST] = 0.55; d[B.TAIGA] = 0.4; d[B.JUNGLE] = 0.6; return d; };
 function updateGrassMask() {
   if (!grassMask || grassMask.length !== Wt * Ht) { grassMask = new Uint8Array(Wt * Ht); grassMaskTex = new THREE.DataTexture(grassMask, Wt, Ht, THREE.RedFormat); grassMaskTex.magFilter = grassMaskTex.minFilter = THREE.LinearFilter; grassMaskTex.unpackAlignment = 1; if (grass) grass.material.uniforms.uMask.value = grassMaskTex; }
@@ -1391,13 +1393,16 @@ function install() {
   document.body.insertBefore(cv, document.body.firstChild);
   renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); renderer.setSize(window.innerWidth, window.innerHeight);
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); G3.lost = true; try { localStorage.setItem('genesis.glLost', String(+(localStorage.getItem('genesis.glLost') || 0) + 1)); } catch (_) { } try { toast('⚠️ The graphics card dropped the 3D view. Recovering with lighter graphics…'); } catch (_) { } });
+  cv.addEventListener('webglcontextrestored', () => { G3.lost = false; setQuality(Math.max(_qLevel, 2)); });
   renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.98;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xb4c0c8, 100, 600);
   camera = new THREE.PerspectiveCamera(FOV, window.innerWidth / window.innerHeight, 0.1, 2000);
   hemi = new THREE.HemisphereLight(0xb3c3d4, 0x4a3f2c, 1.05); scene.add(hemi);
-  sun = new THREE.DirectionalLight(0xffe6c4, 2.15); sun.castShadow = true; sun.shadow.intensity = 0.55; sun.shadow.radius = 3; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; scene.add(sun); scene.add(sun.target);
+  sun = new THREE.DirectionalLight(0xffe6c4, 2.15); sun.castShadow = true; sun.shadow.intensity = 0.55; sun.shadow.radius = 3; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; scene.add(sun); scene.add(sun.target);
   buildSky();
+  try { if (+(localStorage.getItem('genesis.glLost') || 0) > 0) setQuality(2); } catch (_) { }
   const vg = document.createElement('div'); vg.id = 'vignette3d'; vg.style.cssText = 'position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(10,8,6,0.38) 100%)'; document.body.insertBefore(vg, cv.nextSibling);
   const lb = document.createElement('div'); lb.id = 'labels3d'; document.body.insertBefore(lb, cv.nextSibling); labelBox = lb;
   window.addEventListener('resize', () => renderer.setSize(window.innerWidth, window.innerHeight));
@@ -1444,13 +1449,19 @@ function adaptQuality(dt) {
   _qSum += dt; _qN++; _qT += dt; if (_qT < 4) return;
   const avg = _qSum / _qN; _qT = 0; _qSum = 0; _qN = 0;
   if (avg < 1 / 40 || _qLevel >= 3) return;
-  _qLevel++;
-  if (_qLevel === 1 && renderer.getPixelRatio() > 1) renderer.setPixelRatio(1);
-  else if (_qLevel <= 2) { sun.shadow.mapSize.set(_qLevel === 2 ? 2048 : 2048, 2048); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
-  else { sun.shadow.mapSize.set(1024, 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
-  G3.quality = _qLevel;
+  setQuality(_qLevel + 1);
 }
+// 0 full; 1 standard resolution; 2 also no grass and lighter trees; 3 also coarse shadows
+function setQuality(q) {
+  _qLevel = q; G3.quality = q;
+  if (q >= 1 && renderer.getPixelRatio() > 1) renderer.setPixelRatio(1);
+  const sm = q >= 3 ? 1024 : 2048; if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  uLeafDetail.value = q >= 2 ? 0 : 1;
+}
+G3.setQuality = setQuality;
 function frame3d(dt) {
+  if (G3.lost) return;
+  if (!G3._okT && R.time > 600) { G3._okT = 1; try { localStorage.removeItem('genesis.glLost'); } catch (_) { } } // ten good minutes: full quality next time
   if (!M || !tileR || tileR.length !== M.N) return;
   if (G3.world !== M) setupWorld();
   adaptQuality(dt);
@@ -1472,8 +1483,17 @@ function frame3d(dt) {
 }
 
 // ---------- hook into the game ----------
+function glFailBanner(msg) {
+  const d = document.createElement('div'); d.id = 'glfail';
+  d.style.cssText = 'position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:50;max-width:620px;background:#1b1612;color:#eee4d2;border:1px solid #a8743a;border-radius:10px;padding:14px 18px;font:14px/1.45 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5)';
+  d.innerHTML = '<b style="color:#ffc46a">The 3D view couldn\'t start, so you are seeing the flat 2D map.</b><br>Most often the browser has switched off 3D graphics for this site after the graphics card struggled. To fix it: <b>fully close the browser</b> (every window) and open it again. If that doesn\'t help, open <code>chrome://gpu</code> and check that "WebGL" says "Hardware accelerated", and that hardware acceleration is on in the browser\'s settings.<br><small style="opacity:.7">Details: ' + String(msg).replace(/</g, '&lt;').slice(0, 200) + '</small><br><button style="margin-top:8px;padding:5px 12px;background:#a8743a;color:#fff;border:0;border-radius:6px;cursor:pointer" onclick="location.reload()">Try 3D again</button> <button style="margin-top:8px;padding:5px 12px;background:#3a3028;color:#eee;border:0;border-radius:6px;cursor:pointer" onclick="this.parentNode.remove()">Keep playing in 2D</button>';
+  document.body.appendChild(d);
+}
 G3.enable = function () {
-  if (G3.on) return; G3.on = true; install();
+  if (G3.on) return;
+  try { const t = document.createElement('canvas').getContext('webgl2'); if (!t) throw new Error('this browser gave no WebGL2 (3D) context'); install(); }
+  catch (e) { console.error('3D could not start', e); const cv = document.getElementById('gl3d'); if (cv) cv.remove(); document.addEventListener('DOMContentLoaded', () => glFailBanner(e && e.message || e)); if (document.readyState !== 'loading') glFailBanner(e && e.message || e); return; }
+  G3.on = true;
   const origDraw = window.drawWorld;
   window.drawWorld = function (dt) {
     R.time += dt;

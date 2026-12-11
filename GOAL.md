@@ -91,3 +91,9 @@ Feedback: the camera was too spinny; dragging only made sense facing north; they
 - Grass shows from a middle zoom over a wider area, taller and clearer; none on rivers.
 - Trees: tiered firs, clumped broadleaf crowns, leaf texture, shading deep in the crown, small bumps.
 - War Room view (🏰 button by the compass, or G): the world sits in a carved oak frame with a brass edge on a great table, with candles, markers and a dagger, in a dark stone hall with nation banners. The sea ends at the frame; you can zoom out further to see the room. The choice is remembered.
+
+## Patch 6.1: 3D that never silently falls back (2026-12-11)
+The user saw the site "revert to 2D". The file on GitHub was the 3D build, so the 3D view must have failed to start on their machine (probably the browser blocked WebGL after the heavier round-6 graphics strained the GPU), and the game silently showed the 2D map. Now:
+- If 3D can't start, a clear message says why, how to fix it (fully restart the browser; chrome://gpu), and offers "Try 3D again".
+- If the graphics card drops the 3D view mid-game, drawing pauses and comes back at lighter quality (no grass, lighter trees), remembered until a later session runs 10 good minutes.
+- Lighter by default: 2048 shadow map (was 4096), cheaper leaf shading, about 30% fewer grass tufts.
