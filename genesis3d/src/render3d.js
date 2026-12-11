@@ -26,7 +26,7 @@ let HMAX = 9, SUB = 3, Hs = null, Wt = 0, Ht = 0;
 // per-tile farmland (rgb: crop colour as sqrt(linear), a: 1 crop field, 0.5 pasture), per-tile grass density,
 // and the terrain's own colour + height per vertex (for grass to stand on the ground and take its colour)
 let fieldTex = null, fieldData = null, grassMaskTex = null, grassMask = null, groundTex = null, groundData = null;
-const uField = { value: null }, uMapSize = { value: new THREE.Vector2(1, 1) }, uLine = { value: 1 };
+const uBump = { value: 1 }, uField = { value: null }, uMapSize = { value: new THREE.Vector2(1, 1) }, uLine = { value: 1 };
 const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpC = new THREE.Color();
 const ray = new THREE.Raycaster(); const uWash = { value: 1 };
 let yaw = 0, tiltAdj = 0; // player orbit (middle mouse / Alt-drag)
@@ -145,9 +145,9 @@ function buildTerrain() {
   fieldData = new Uint8Array(Wt * Ht * 4); fieldTex = new THREE.DataTexture(fieldData, Wt, Ht, THREE.RGBAFormat); fieldTex.magFilter = fieldTex.minFilter = THREE.NearestFilter; fieldTex.needsUpdate = true;
   uField.value = fieldTex; uMapSize.value.set(Wt, Ht);
   terrMat.onBeforeCompile = sh => {
-    sh.uniforms.uWash = uWash; sh.uniforms.uField = uField; sh.uniforms.uMapSize = uMapSize; sh.uniforms.uLine = uLine;
+    sh.uniforms.uWash = uWash; sh.uniforms.uBump = uBump; sh.uniforms.uField = uField; sh.uniforms.uMapSize = uMapSize; sh.uniforms.uLine = uLine;
     sh.vertexShader = 'varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.fragmentShader = 'varying vec3 vWP; varying vec3 vWN; uniform float uWash; uniform sampler2D uField; uniform vec2 uMapSize; uniform float uLine;\nfloat th21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\nfloat tn2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(th21(i),th21(i+vec2(1,0)),f.x), mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x), f.y); }\n' + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = 'varying vec3 vWP; varying vec3 vWN; uniform float uWash; uniform float uBump; uniform sampler2D uField; uniform vec2 uMapSize; uniform float uLine;\nfloat th21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\nfloat tn2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(th21(i),th21(i+vec2(1,0)),f.x), mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x), f.y); }\n' + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `#include <color_fragment>
       // ground texture: patches of dry and lush land, fine grain, and layered rock on steep faces
       vec2 gp = vWP.xz; float landK = smoothstep(0.02, 0.2, vWP.y), slopeK = smoothstep(0.12, 0.45, 1.0 - vWN.y);
       float macro = tn2(gp*0.31 + 7.0)*0.55 + tn2(gp*0.83)*0.3 + tn2(gp*2.1)*0.15;
@@ -184,7 +184,7 @@ function buildTerrain() {
         #define BH(v) (tn2((v)*2.3)*0.45 + tn2((v)*6.5)*0.33 + tn2((v)*17.0)*0.22)
         float gx = (BH(q + vec2(e, 0.0)) - BH(q - vec2(e, 0.0))) / (2.0*e), gz = (BH(q + vec2(0.0, e)) - BH(q - vec2(0.0, e))) / (2.0*e);
         float rk = smoothstep(0.12, 0.45, 1.0 - vWN.y), fadeB = 1.0 - smoothstep(60.0, 220.0, length(cameraPosition - vWP));
-        float bs = mix(0.07, 0.16, rk) * smoothstep(0.02, 0.2, vWP.y) * fadeB;
+        float bs = mix(0.07, 0.16, rk) * smoothstep(0.02, 0.2, vWP.y) * fadeB * uBump;
         normal = normalize(normal - (viewMatrix * vec4(gx*bs, 0.0, gz*bs, 0.0)).xyz);
       }`);
   };
@@ -1116,14 +1116,55 @@ function shipModel(kind) { // returns [bodyParts, accentParts]
   }
   return [B, A];
 }
+// Painted-on detail for the ships, worked out in the shader so no image files are needed: planks and
+// seams on wooden hulls, riveted plates and rust streaks on steel, a woven weave and seams on sails.
+// It switches off in Low graphics (uShipTex), along with the other fine texture.
+const uShipTex = { value: 1 };
+function shipTex(mat, mode) { // mode 0 = wooden body, 1 = steel body, 2 = sails, flags and team trim
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uShipTex = uShipTex;
+    sh.vertexShader = 'varying vec3 vSP; varying vec3 vSN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSP = position; vSN = normal;');
+    sh.fragmentShader = 'varying vec3 vSP; varying vec3 vSN; uniform float uShipTex;\nfloat sh1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    if (uShipTex > 0.5) {
+      vec3 c = diffuseColor.rgb; float br = dot(c, vec3(0.333));
+      ${mode === 0 ? `
+      float woody = smoothstep(0.04, 0.12, c.r - c.b);           // only the brown parts get planks
+      float side = 1.0 - abs(vSN.y);
+      vec2 q = side > 0.5 ? vec2(vSP.x, vSP.y) : vec2(vSP.x, vSP.z);
+      float row = floor(q.y / 0.016); float cell = floor(q.x / 0.12 + sh1(vec2(row, 3.0)) * 5.0);
+      float seam = smoothstep(0.0, 0.12, fract(q.y / 0.016)) * smoothstep(1.0, 0.88, fract(q.y / 0.016));
+      float butt = smoothstep(0.0, 0.03, fract(q.x / 0.12 + sh1(vec2(row, 3.0)) * 5.0));
+      float tone = 0.86 + 0.24 * sh1(vec2(row, cell));
+      float grain = 0.94 + 0.06 * sin(q.x * 900.0 + sh1(vec2(row, 7.0)) * 30.0);
+      c *= mix(1.0, tone * grain * mix(0.62, 1.0, seam * butt), woody);` : mode === 1 ? `
+      float steel = 1.0 - smoothstep(0.03, 0.1, abs(c.r - c.b));    // grey parts get plates and rivets
+      float side = 1.0 - abs(vSN.y);
+      vec2 q = side > 0.5 ? vec2(vSP.x / 0.07, vSP.y / 0.03) : vec2(vSP.x / 0.07, vSP.z / 0.05);
+      vec2 f = fract(q); float line = smoothstep(0.0, 0.05, f.x) * smoothstep(0.0, 0.08, f.y);
+      float tone = 0.9 + 0.16 * sh1(floor(q));
+      float rust = smoothstep(0.55, 1.0, sh1(vec2(floor(q.x * 2.0), 9.0))) * smoothstep(0.06, -0.02, vSP.y) * side;
+      c *= mix(1.0, tone * mix(0.78, 1.0, line), steel);
+      c = mix(c, c * vec3(1.05, 0.72, 0.5), rust * 0.45 * steel);
+      c *= 0.9 + 0.1 * smoothstep(-0.02, 0.05, vSP.y);              // grime near the waterline` : `
+      vec2 q = vSP.xy * 520.0 + vSP.zz * 520.0;
+      float weave = 0.93 + 0.07 * (sin(q.x) * sin(q.y));
+      float panel = smoothstep(0.0, 0.06, fract((vSP.z + vSP.x) / 0.045));   // sewn cloth panels
+      c *= weave * mix(0.84, 1.0, panel) * (0.92 + 0.08 * smoothstep(0.0, 0.3, vSP.y));`}
+      diffuseColor.rgb = c;
+    }`);
+  };
+  mat.customProgramCacheKey = () => 'ship' + mode;
+  return mat;
+}
 const SHIP_KINDS = ['galley', 'trireme', 'cog', 'galleon', 'ironclad', 'steamer', 'destroyer', 'battleship', 'carrier', 'submarine', 'freighter'];
 let ships = null;
 function buildShips() {
   ships = {};
   for (const k of SHIP_KINDS) {
     const [b, a] = shipModel(k);
-    const body = new THREE.InstancedMesh(joinGeos(b), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: k === 'galley' || k === 'trireme' || k === 'cog' || k === 'galleon' ? 0 : 0.25 }), 800);
-    const acc = new THREE.InstancedMesh(joinGeos(a), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 800);
+    const wooden = k === 'galley' || k === 'trireme' || k === 'cog' || k === 'galleon';
+    const body = new THREE.InstancedMesh(joinGeos(b), shipTex(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: wooden ? 0 : 0.25 }), wooden ? 0 : 1), 800);
+    const acc = new THREE.InstancedMesh(joinGeos(a), shipTex(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 2), 800);
     for (const m of [body, acc]) { m.count = 0; m.castShadow = true; m.frustumCulled = false; scene.add(m); }
     ships[k] = { body, acc, n: 0 };
   }
@@ -1402,7 +1443,6 @@ function install() {
   hemi = new THREE.HemisphereLight(0xb3c3d4, 0x4a3f2c, 1.05); scene.add(hemi);
   sun = new THREE.DirectionalLight(0xffe6c4, 2.15); sun.castShadow = true; sun.shadow.intensity = 0.55; sun.shadow.radius = 3; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; scene.add(sun); scene.add(sun.target);
   buildSky();
-  try { if (+(localStorage.getItem('genesis.glLost') || 0) > 0) setQuality(2); } catch (_) { }
   const vg = document.createElement('div'); vg.id = 'vignette3d'; vg.style.cssText = 'position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(10,8,6,0.38) 100%)'; document.body.insertBefore(vg, cv.nextSibling);
   const lb = document.createElement('div'); lb.id = 'labels3d'; document.body.insertBefore(lb, cv.nextSibling); labelBox = lb;
   window.addEventListener('resize', () => renderer.setSize(window.innerWidth, window.innerHeight));
@@ -1417,12 +1457,16 @@ function install() {
   window.addEventListener('mousemove', e => { if (!rdrag) return; const dx = e.clientX - rdrag.x, dy = e.clientY - rdrag.y; if (!rdrag.on && Math.abs(dx) + Math.abs(dy) > 4) { rdrag.on = true; UI.orbit = true; } if (rdrag.on) { yaw = rdrag.yaw - dx * 0.0035; tiltAdj = clamp(rdrag.tilt + dy * 0.003, -0.5, 0.45); } }, true);
   window.addEventListener('mouseup', e => { if (rdrag && e.button === 2) { rdrag = null; setTimeout(() => { UI.orbit = false; }, 0); } }, true);
   const cp = document.createElement('div'); cp.id = 'compass3d'; cp.title = 'Turn the map: right-drag, or , and . keys. Click the needle to face north again.';
-  cp.innerHTML = '<button data-r="1">⟲</button><b><i></i></b><button data-r="-1">⟳</button><button data-war title="War room: the world on a war table (G)">🏰</button>';
-  cp.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:86px;display:flex;align-items:center;gap:6px;z-index:5;background:rgba(14,16,20,.72);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:3px 6px;user-select:none';
+  cp.innerHTML = '<button data-r="1">⟲</button><b><i></i></b><button data-r="-1">⟳</button><button data-war title="War room: the world on a war table (G)">🏰</button><button data-gfx title="Graphics: Auto adjusts to your computer; Low suits computers without a graphics card; High keeps every effect" style="font-size:12px">Auto</button>';
+  cp.style.cssText = 'position:fixed;left:calc((100vw - var(--sideW, 350px)) / 2);transform:translateX(-50%);bottom:86px;display:flex;align-items:center;gap:6px;z-index:5;background:rgba(14,16,20,.72);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:3px 6px;user-select:none;z-index:10';
   document.body.appendChild(cp);
   const st = document.createElement('style'); st.textContent = '#compass3d button{background:none;border:0;color:#e8e2d4;font-size:16px;cursor:pointer;padding:2px 4px}#compass3d button:hover{color:#ffd88a}#compass3d button.on{color:#ffc35a;text-shadow:0 0 6px #ff9a30}#compass3d b{width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.3);position:relative;cursor:pointer;display:block}#compass3d i{position:absolute;left:50%;top:3px;width:0;height:0;margin-left:-4px;border:4px solid transparent;border-bottom:9px solid #e0605a;border-top:0}#compass3d i:after{content:"";position:absolute;left:-4px;top:9px;border:4px solid transparent;border-top:9px solid #ddd;border-bottom:0}body.nopanels #compass3d{display:none}';
   document.head.appendChild(st);
   let spin = 0; cp.querySelector('[data-war]').onclick = () => setWarRoom(!G3.war);
+  const gb = cp.querySelector('[data-gfx]'), GFX = ['auto', 'low', 'high'], GFXN = { auto: 'Auto', low: 'Low', high: 'High' };
+  const applyGfx = v => { G3.gfx = v; gb.textContent = '⚙ ' + GFXN[v]; try { localStorage.setItem('genesis.gfx', v); } catch (_) { } setQuality(v === 'low' ? 4 : v === 'high' ? 0 : 0); };
+  gb.onclick = () => { applyGfx(GFX[(GFX.indexOf(G3.gfx || 'auto') + 1) % 3]); try { toast('Graphics: ' + GFXN[G3.gfx] + (G3.gfx === 'low' ? ' (no shadows, grass or fine texture: easiest on the computer)' : G3.gfx === 'high' ? ' (every effect, always)' : ' (adjusts itself if frames get slow)')); } catch (_) { } };
+  let g0 = 'auto'; try { g0 = localStorage.getItem('genesis.gfx') || 'auto'; } catch (_) { } G3._applyGfx = () => applyGfx(g0);
   window.addEventListener('keydown', e => { if ((e.key === 'g' || e.key === 'G') && e.target.tagName !== 'INPUT' && !e.ctrlKey && !e.metaKey) setWarRoom(!G3.war); });
   cp.querySelectorAll('button[data-r]').forEach(b => { b.onmousedown = () => { spin = +b.dataset.r; CINE.userT = performance.now(); }; }); window.addEventListener('mouseup', () => { spin = 0; });
   cp.querySelector('b').onclick = () => { yaw = 0; tiltAdj = 0; };
@@ -1448,12 +1492,14 @@ function adaptQuality(dt) {
   if (!(dt > 0) || dt > 0.5 || document.hidden) return;
   _qSum += dt; _qN++; _qT += dt; if (_qT < 4) return;
   const avg = _qSum / _qN; _qT = 0; _qSum = 0; _qN = 0;
-  if (avg < 1 / 40 || _qLevel >= 3) return;
+  if (avg < 1 / 40 || _qLevel >= 3 || G3.gfx === 'high') return;
   setQuality(_qLevel + 1);
 }
 // 0 full; 1 standard resolution; 2 also no grass and lighter trees; 3 also coarse shadows
 function setQuality(q) {
+  if (G3.gfx === 'low') q = Math.max(q, 4); if (G3.gfx === 'high') q = Math.min(q, 1);
   _qLevel = q; G3.quality = q;
+  const shadows = q < 4; if (sun.castShadow !== shadows) { sun.castShadow = shadows; } uBump.value = q >= 4 ? 0 : 1; uShipTex.value = q >= 4 ? 0 : 1;
   if (q >= 1 && renderer.getPixelRatio() > 1) renderer.setPixelRatio(1);
   const sm = q >= 3 ? 1024 : 2048; if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   uLeafDetail.value = q >= 2 ? 0 : 1;
@@ -1483,17 +1529,25 @@ function frame3d(dt) {
 }
 
 // ---------- hook into the game ----------
+function glDiag() { // what this browser offers: WebGL2, WebGL1, or nothing, and which graphics chip it reports
+  const d = { gl2: false, gl1: false, gpu: '' };
+  try { const c = document.createElement('canvas'); const g2 = c.getContext('webgl2'); d.gl2 = !!g2; const g = g2 || document.createElement('canvas').getContext('webgl'); d.gl1 = !!g; if (g) { const x = g.getExtension('WEBGL_debug_renderer_info'); d.gpu = x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER); } } catch (e) { }
+  return d;
+}
 function glFailBanner(msg) {
   const d = document.createElement('div'); d.id = 'glfail';
   d.style.cssText = 'position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:50;max-width:620px;background:#1b1612;color:#eee4d2;border:1px solid #a8743a;border-radius:10px;padding:14px 18px;font:14px/1.45 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5)';
-  d.innerHTML = '<b style="color:#ffc46a">The 3D view couldn\'t start, so you are seeing the flat 2D map.</b><br>Most often the browser has switched off 3D graphics for this site after the graphics card struggled. To fix it: <b>fully close the browser</b> (every window) and open it again. If that doesn\'t help, open <code>chrome://gpu</code> and check that "WebGL" says "Hardware accelerated", and that hardware acceleration is on in the browser\'s settings.<br><small style="opacity:.7">Details: ' + String(msg).replace(/</g, '&lt;').slice(0, 200) + '</small><br><button style="margin-top:8px;padding:5px 12px;background:#a8743a;color:#fff;border:0;border-radius:6px;cursor:pointer" onclick="location.reload()">Try 3D again</button> <button style="margin-top:8px;padding:5px 12px;background:#3a3028;color:#eee;border:0;border-radius:6px;cursor:pointer" onclick="this.parentNode.remove()">Keep playing in 2D</button>';
+  const g = glDiag();
+  const why = g.gl1 && !g.gl2 ? 'This browser offers only the older kind of 3D (WebGL 1), and the game needs WebGL 2. Updating the browser or the graphics driver usually fixes this; Firefox or Edge may also work.'
+    : 'This browser is not offering any 3D graphics right now. On a computer without a separate graphics card this is usually a browser setting, not missing hardware: every computer has built-in graphics that can run the game in <b>Low</b> graphics.<br>1. In Chrome, open <code>chrome://settings/system</code> and turn on <b>"Use graphics acceleration when available"</b>, then relaunch.<br>2. If it is still off, open <code>chrome://flags/#ignore-gpu-blocklist</code>, set it to <b>Enabled</b>, and relaunch.<br>3. Or try Edge or Firefox.';
+  d.innerHTML = '<b style="color:#ffc46a">The 3D view couldn\'t start, so you are seeing the flat 2D map.</b><br>' + why + '<br><small style="opacity:.7">Details: ' + String(msg).replace(/</g, '&lt;').slice(0, 160) + ' · WebGL2 ' + (g.gl2 ? 'yes' : 'no') + ' · WebGL1 ' + (g.gl1 ? 'yes' : 'no') + (g.gpu ? ' · ' + String(g.gpu).replace(/</g, '&lt;').slice(0, 80) : '') + '</small><br><button style="margin-top:8px;padding:5px 12px;background:#a8743a;color:#fff;border:0;border-radius:6px;cursor:pointer" onclick="location.reload()">Try 3D again</button> <button style="margin-top:8px;padding:5px 12px;background:#3a3028;color:#eee;border:0;border-radius:6px;cursor:pointer" onclick="this.parentNode.remove()">Keep playing in 2D</button>';
   document.body.appendChild(d);
 }
 G3.enable = function () {
   if (G3.on) return;
   try { const t = document.createElement('canvas').getContext('webgl2'); if (!t) throw new Error('this browser gave no WebGL2 (3D) context'); install(); }
   catch (e) { console.error('3D could not start', e); const cv = document.getElementById('gl3d'); if (cv) cv.remove(); document.addEventListener('DOMContentLoaded', () => glFailBanner(e && e.message || e)); if (document.readyState !== 'loading') glFailBanner(e && e.message || e); return; }
-  G3.on = true;
+  G3.on = true; if (G3._applyGfx) G3._applyGfx(); try { if (+(localStorage.getItem('genesis.glLost') || 0) > 0 && G3.gfx !== 'high') setQuality(Math.max(_qLevel, 2)); } catch (_) { }
   const origDraw = window.drawWorld;
   window.drawWorld = function (dt) {
     R.time += dt;

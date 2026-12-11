@@ -97,3 +97,10 @@ The user saw the site "revert to 2D". The file on GitHub was the 3D build, so th
 - If 3D can't start, a clear message says why, how to fix it (fully restart the browser; chrome://gpu), and offers "Try 3D again".
 - If the graphics card drops the 3D view mid-game, drawing pauses and comes back at lighter quality (no grass, lighter trees), remembered until a later session runs 10 good minutes.
 - Lighter by default: 2048 shadow map (was 4096), cheaper leaf shading, about 30% fewer grass tufts.
+
+## Patch 6.2: computers without a graphics card, ship detail (2026-12-11)
+On the user's computer without a graphics card the 3D still did not start after a Chrome restart. On a computer with one it runs smoothly. Asked for: a lighter version for such computers instead of 2D, texture on the ships, and an answer for the designer about nation banners. Done:
+- When 3D can't start, the message now checks what the browser offers (WebGL 2, WebGL 1, or none, and the graphics chip it reports) and gives matching steps: turn on "Use graphics acceleration when available", enable chrome://flags/#ignore-gpu-blocklist, or try Edge or Firefox. The game needs WebGL 2; a browser that offers no WebGL can't be helped by any 3D setting.
+- Graphics button by the compass: Auto / Low / High, remembered. Low: no shadows, no grass, no ground, leaf or ship texture, normal pixel density. High: every effect, never lowered automatically.
+- Ships get painted-on detail made in the shader (no image files): planks on wooden hulls, plates, rust and grime on steel, weave and sewn panels on sails. Off in Low.
+- The compass bar is centred over the map area so the legend no longer covers it on narrower screens.
