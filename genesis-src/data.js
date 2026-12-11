@@ -71,7 +71,7 @@ const SIZE_T = [0, 300, 1000, 2500, 5000, 10000, 20000, 40000];
 const SIZE_UNLOCK = ['', 'walls', 'temples, barracks and markets', 'libraries and a 🕍 Sanctuary', 'level-4 fortresses (🏰 Fortify)', '', '', ''];
 const SIZE_REQ = { walls: 1, temple: 2, barracks: 2, library: 3, market: 2 };
 // Defence ranks: walls (1 point for any, +1 at level 3, +1 at level 4), a level-3 army base, an active Fortify,
-// up to 2 rings of towers, and the nation's own walls or a fort nearby each count; a city's size caps its rank.
+// and up to 2 rings of towers each count; a city's size caps its rank.
 const DEF_TIERS = [
   { n: 'Unguarded', c: '#777777', g: '' },
   { n: 'Bronze', c: '#c07a3e', g: 'rgba(192,122,62,0.45)' },

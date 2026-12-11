@@ -77,7 +77,7 @@ const PRAYER_YEARS = 5; // a prayer waits this many game years for an answer
 // ---------------- the ages ----------------
 // In a contest the great powers unlock with the ages, for both gods. Sandbox and free play have them all.
 const AGES = [
-  { y: 0, n: 'Age of Dawn', icon: '🌅', d: 'The gods can only nurture. Choose a people, found a faith, bless and heal.', k: ['chosen', 'prophet', 'ward', 'harvest', 'heal', 'favor', 'gold', 'vein', 'longlife', 'march', 'rally', 'callArms', 'shrine', 'blessArms', 'fortify', 'barracks', 'outpost', 'forest', 'bloom'] },
+  { y: 0, n: 'Age of Dawn', icon: '🌅', d: 'The gods can only nurture. Choose a people, found a faith, bless and heal.', k: ['chosen', 'prophet', 'ward', 'harvest', 'heal', 'favor', 'gold', 'vein', 'longlife', 'march', 'rally', 'callArms', 'shrine', 'blessArms', 'fortify', 'barracks', 'forest', 'bloom'] },
   { y: 60, n: 'Age of Kings', icon: '👑', d: 'The gods meddle in the affairs of kings. The Cradle years are over: your people can be attacked.', k: ['golden', 'enlighten', 'sanctuary', 'submit', 'raise', 'ally', 'peace', 'war', 'discord', 'revolt', 'strikeArmy', 'fire', 'drought'] },
   { y: 150, n: 'Age of Wrath', icon: '⚡', d: 'The gods may strike cities and kings directly.', k: ['smite', 'plague', 'flood', 'quake', 'assassinate', 'seed', 'desert', 'lower'] },
   { y: 300, n: 'Age of Ruin', icon: '☄️', d: 'The great catastrophes are unleashed.', k: ['meteor', 'volcano', 'horde', 'nuke'] },
@@ -1307,10 +1307,6 @@ function stewardYear() {
         if (v) act(`set the ${me.name} against the ${v.name}`, () => { Powers.war(me, v); if (can('blessArms')) Powers.blessArms(me); });
       }
       if ((st === 'conquest' || me._atWar) && can('barracks')) { const c = mineC.filter(c => (c.b.barracks || 0) < 3).sort((a, b) => b.pop - a.pop)[0]; if (c && (G.year % 6 === 0 || rich)) act(`built barracks in ${c.name}`, () => Powers.barracks(c)); }
-      if (me._atWar && can('outpost') && (G.forts || []).filter(f => f.hp > 0 && f.civ === me.id).length < maxForts(me)) {
-        let t = -1; const cap = cityMap.get(me.capital); for (const c of mineC.slice().sort((a, b) => a.pop - b.pop)) { if (t >= 0) break; for (let k = 0; k < 24 && t < 0; k++) { const x = c.x + ((k * 7) % 9) - 4, y = c.y + ((k * 5) % 9) - 4; if (!inB(x, y)) continue; const i = y * M.W + x; if (tileCiv(i) === me.id && !fortSite(me, i)) t = i; } }
-        if (t >= 0) act(`raised a fort for the ${me.name}`, () => Powers.outpost(t % M.W, (t / M.W) | 0));
-      }
     }
   } catch (e) { if (typeof reportError === 'function') reportError(e, 'steward'); }
   finally { window.toast = toast0; }
@@ -1325,5 +1321,5 @@ function stewardHtml() {
   const st = G.gods.steward;
   const L = G.gods.stewLog || [];
   const log1 = st && L.length ? `<div class="rs"><b>What it did lately:</b><ul class="stewlog">${L.slice(0, 5).map(e => `<li><small>Year ${e.y}</small> ${esc(e.did.join(', '))}${e.spent > 0 ? ` <small>(${e.spent} belief)</small>` : ''}</li>`).join('')}</ul></div>` : st ? `<div class="rs dim">It acts at the turn of each year; its first report comes then.</div>` : '';
-  return `<h3>🤖 Steward</h3>${fold('steward', 'What does the steward do?', `<div class="rs">Let a steward act for you once a year, also after the contest is won. It answers prayers, dispels omens, heals plague, ends famines, guards your people in war, spreads your faith (Faith), and marches, builds barracks and forts (Conquest); Balanced does both. It keeps 40 belief in reserve, but when your store is nearly full it spends freely so nothing is wasted. Each year it writes what it did in the chronicle. You can still act yourself at any time.</div>`)}${log1}<div class="acts">${['off', 'faith', 'balanced', 'conquest'].map(k => `<button class="${(st || 'off') === k ? 'hl' : ''}" data-act="steward:${k}">${k === 'off' ? '✋ Off' : STEWARD[k]}</button>`).join('')}</div>`;
+  return `<h3>🤖 Steward</h3>${fold('steward', 'What does the steward do?', `<div class="rs">Let a steward act for you once a year, also after the contest is won. It answers prayers, dispels omens, heals plague, ends famines, guards your people in war, spreads your faith (Faith), and marches and builds barracks (Conquest); Balanced does both. It keeps 40 belief in reserve, but when your store is nearly full it spends freely so nothing is wasted. Each year it writes what it did in the chronicle. You can still act yourself at any time.</div>`)}${log1}<div class="acts">${['off', 'faith', 'balanced', 'conquest'].map(k => `<button class="${(st || 'off') === k ? 'hl' : ''}" data-act="steward:${k}">${k === 'off' ? '✋ Off' : STEWARD[k]}</button>`).join('')}</div>`;
 }

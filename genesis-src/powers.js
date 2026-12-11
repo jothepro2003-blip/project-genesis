@@ -446,19 +446,6 @@ const Powers = {
     const cap = cityMap.get(civ.capital); if (cap) Hooks.fx('gold', cap.x, cap.y);
     log('god', `Gold rains from the heavens upon the ${civ.name} (+${fmt(g)}).`, { civ: civ.id });
   },
-  outpost(x, y) {
-    const tx = clamp(Math.round(x), 0, M.W - 1), ty = clamp(Math.round(y), 0, M.H - 1), t = ty * M.W + tx;
-    const say = m => { if (G._actor !== 1) toast(m); return false; };
-    const o = tileCiv(t); if (o < 0) return say('Choose land that belongs to a nation: the fort is theirs to man.');
-    const civ = G.civs[o]; if (civ.horde) return say('A horde builds no forts.');
-    const bad = fortSite(civ, t); if (bad) return say(`A fort cannot go there: ${bad}.`);
-    const have = (G.forts || []).filter(f => f.hp > 0 && f.civ === civ.id).length, cap = maxForts(civ);
-    if (have >= cap && !sandboxFree()) return say(`The ${esc(civ.name)} already hold ${have} fort${have === 1 ? '' : 's'}, as many as ${citiesOf(civ.id).length} towns can man (one per 5 towns${civ.id === G.patron ? ', and one more for your people' : ''}).`);
-    const f = buildFort(civ, t, 'raised by the gods: an enemy army that comes near must take it first, and it supplies armies marching from it');
-    Hooks.fx('faith', tx, ty);
-    if (G._actor !== 1) toast(`🏯 A ${f.name.toLowerCase()} rises for the ${esc(civ.name)}.`, 'god');
-    return true;
-  },
   vein(x, y) {
     const tx = clamp(Math.round(x), 0, M.W - 1), ty = clamp(Math.round(y), 0, M.H - 1), r = strikeVein(tx, ty); if (!r) return false;
     Hooks.fx('gold', tx, ty);

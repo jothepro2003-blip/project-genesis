@@ -14,14 +14,17 @@ Marks: ★ = you love it · ? = maybe, decide later · (designer) = needs models
 5. ✔ This file.
 
 ## Tomorrow's agenda
-1. **Remove outposts** (the Outpost power and the forts it raises).
-2. **Remove national walls** (towns keep their own walls).
+1. ✔ **Remove outposts** (done 2026-12-12).
+2. ✔ **Remove national walls** (done 2026-12-12; towns keep their own walls, towers and siege trains).
 3. **Towns from the designer's models:** huts → timber → stone → brick → apartments → skyscrapers by age; castles, cathedrals, temples and factories as landmarks; the designer's walls and towers ring the town by its Fortify level.
 4. **Neighbouring towns merge into one city mass** (looks only; the simulation stays the same).
 5. Start **day and night** (see below).
 6. ✔ **War Room touch-up** (done 2026-12-12): painted-on wood grain, veined marble, woven carpet with a diamond lattice, engraved and tarnished gold, stone blocks, plaster and leather; real reflections on metal and marble; light pools round the table and the hall falls into warm shadow; sunbeams with drifting dust through the back windows; chairs and table cast shadows. Same model, no extra triangles. Next step if it still isn't enough: small texture images from the designer.
 
 ---
+
+## Found while testing
+- **Small garrisons fall fast even behind intact walls.** A town with 262 defenders against 3,000 soldiers lost its whole garrison in two months while its walls still stood at 82%, then fell. Behind intact walls defenders still take a quarter of normal losses, so a small garrison runs out quickly. Worth a look: maybe defenders behind standing walls should barely die at all, so the walls really have to come down (or the town starve) first.
 
 ## Big ideas
 

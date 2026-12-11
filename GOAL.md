@@ -128,3 +128,7 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
 - Surfaces are painted on in the shader, by material: wood grain with rings and streaks, veined polished marble, woven carpet with a diamond lattice, brushed gold with engraving and tarnish, stone blocks with mortar, mottled plaster, leather, parchment. Grime gathers where walls meet the floor. No new files, no extra triangles.
 - Metal and marble reflect a soft room environment instead of looking like plastic.
 - Light: a pool of light round the table; the hall darkens with distance and height. Sunbeams with drifting dust fall through the back windows. Table, chairs and props cast shadows.
+
+## Patch 7.3: no more national walls or outposts (2026-12-12)
+- Nations no longer build walls along their borders or forts on the frontier; walls and forts in old saves vanish in the first year. The Outpost power is gone from the toolbar, the Age of Dawn and the steward.
+- Towns keep their own walls, Fortify, towers and siege trains. The yearly wall pass no longer scans every tile, so it costs less.

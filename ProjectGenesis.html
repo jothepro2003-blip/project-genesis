@@ -1336,7 +1336,7 @@ const SIZE_T = [0, 300, 1000, 2500, 5000, 10000, 20000, 40000];
 const SIZE_UNLOCK = ['', 'walls', 'temples, barracks and markets', 'libraries and a 🕍 Sanctuary', 'level-4 fortresses (🏰 Fortify)', '', '', ''];
 const SIZE_REQ = { walls: 1, temple: 2, barracks: 2, library: 3, market: 2 };
 // Defence ranks: walls (1 point for any, +1 at level 3, +1 at level 4), a level-3 army base, an active Fortify,
-// up to 2 rings of towers, and the nation's own walls or a fort nearby each count; a city's size caps its rank.
+// and up to 2 rings of towers each count; a city's size caps its rank.
 const DEF_TIERS = [
   { n: 'Unguarded', c: '#777777', g: '' },
   { n: 'Bronze', c: '#c07a3e', g: 'rgba(192,122,62,0.45)' },
@@ -3617,117 +3617,20 @@ function fortSite(civ, t) { // a valid place for a fort of this nation?
 }
 function maxForts(civ) { const n = citiesOf(civ.id).length; return Math.min(6, Math.floor(n / 5) + ((typeof decreeOf === 'function' && decreeOf(civ) === 'fortify') ? 1 : 0) + (civ.id === G.patron ? 1 : 0)); }
 
-// ---------------- yearly: build, mend, rebuild ----------------
-let _tcv = null;
+// ---------------- yearly ----------------
+// Border walls and forts were taken out of the game (2026-12-12): they cluttered the map and added little.
+// Old saves lose theirs on the first year. What remains here: towers on town walls, siege trains and the
+// mending of town walls between sieges.
 function wallsYear() {
-  ensureWalls(); const { N, W, H } = M;
-  const cand = new Map(), own = new Map();
-  let changed = false;
-  // owner nation of every tile, once (a Map lookup per tile and neighbour was the slow part)
-  if (!_tcv || _tcv.length !== N) _tcv = new Int16Array(N);
-  const cc = new Map(); for (const c of G.cities) cc.set(c.id, c.civ);
-  for (let i = 0; i < N; i++) { const o = M.owner[i]; _tcv[i] = o < 0 ? -1 : (cc.get(o) ?? -1); }
-  const TC = _tcv;
-  for (let i = 0; i < N; i++) {
-    const civ = TC[i];
-    if (M.wall[i]) {
-      const wc = M.wallCiv[i];
-      if (civ !== wc) {
-        if (civ < 0) { M.wallHp[i] = Math.max(0, M.wallHp[i] - 15); if (!M.wallHp[i]) { M.wall[i] = 0; M.wallCiv[i] = -1; } changed = true; continue; }
-        M.wallCiv[i] = civ; M.wallHp[i] = Math.min(M.wallHp[i], 50); changed = true; // captured with the land
-      }
-      // a wall left deep inside the nation (its border moved, or the neighbour was swallowed) is quarried away
-      const x = i % W, y = (i / W) | 0; let edge = false;
-      for (let dy = -3; dy <= 3 && !edge; dy++) for (let dx = -3; dx <= 3; dx++) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const o = TC[ny * W + nx]; if (o >= 0 && o !== civ) { edge = true; break; } }
-      if (!edge) { M.wallHp[i] = Math.max(0, M.wallHp[i] - 10); if (!M.wallHp[i]) { M.wall[i] = 0; M.wallCiv[i] = -1; } changed = true; continue; }
-      (own.get(civ) || own.set(civ, []).get(civ)).push(i);
-      continue;
-    }
-    if (civ < 0) continue;
-    const b = M.biome[i]; if (BIO[b].water || b === B.MOUNTAIN || (M.work && M.work[i])) continue; // mountains are wall enough
-    const c = cityMap.get(M.owner[i]); if (!c || c.t === i) continue;
-    const x = i % W, y = (i / W) | 0; let nb = -1, walled = false;
-    for (let k = 0; k < 4; k++) {
-      const nx = x + DX8[k], ny = y + DY8[k]; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-      const j = ny * W + nx; if (BIO[M.biome[j]].water) continue;
-      const cj = TC[j]; if (cj >= 0 && cj !== civ) { nb = cj; if (M.wall[j]) walled = true; }
-    }
-    if (nb < 0 || walled) continue; // the neighbour has already walled this stretch
-    (cand.get(civ) || cand.set(civ, []).get(civ)).push(i, nb, c.id);
-  }
+  ensureWalls();
+  if (M.wall.some(v => v) || G.forts.length) { M.wall.fill(0); M.wallHp.fill(0); M.wallCiv.fill(-1); G.forts = []; G.fortVer = (G.fortVer || 0) + 1; bumpWalls(); }
   for (const civ of G.civs) {
     if (!civ.alive || civ.horde) continue;
-    const cs = citiesOf(civ.id); const mine = own.get(civ.id) || [];
+    const cs = citiesOf(civ.id);
     const dec = typeof decreeOf === 'function' ? decreeOf(civ) : null, fortD = dec === 'fortify';
-    const avail = wallTierFor(civ);
     const rate = fortD ? 0.14 : 0.03 + (1 - (civ.traits.agg ?? 0.5)) * 0.03;
     let budget = Math.max(0, civ.treasury - (civ._reserve || 30)) * rate;
     const pay = g => { if (g > budget) return false; budget -= g; spend(civ, 'defence', g); return true; };
-    // 0. upkeep: garrisons, gatekeepers and repairs to keep the walls manned; an empty treasury lets them crumble
-    if (mine.length) {
-      let up = 0; for (const i of mine) up += wallCost(civ, M.wall[i]) * 0.06;
-      if (goldOk(civ, up)) spend(civ, 'defence', up);
-      else { const g = Math.max(0, civ.treasury - 5); spend(civ, 'defence', g); for (const i of mine) if (chance(0.15)) { M.wallHp[i] = Math.max(0, M.wallHp[i] - 25); changed = true; } if (civ.id === G.patron && chance(0.5)) log('econ', `💸 With no gold to man them, stretches of the ${civ.adj} walls fall into ruin.`, { civ: civ.id }); }
-    }
-    // 1. mend breaches and damage, away from the fighting
-    let mended = 0;
-    for (const i of mine) {
-      if (M.wallHp[i] >= 100 || G.tick - (WALLHIT.get(i) ?? -99) < 10) continue;
-      const g = wallCost(civ, M.wall[i]) * 0.35; if (!pay(g)) break;
-      if (M.wallHp[i] === 0) mended++;
-      M.wallHp[i] = Math.min(100, M.wallHp[i] + 40); changed = true;
-    }
-    if (mended >= 3 && (civ.id === G.patron || mended >= 12)) log('war', `🧱 The ${civ.adj} mend ${mended} breaches in their walls.`, { civ: civ.id, x: mine[0] % W, y: (mine[0] / W) | 0, why: 'the fighting has moved on, and masons are paid from the treasury' });
-    // 2. rebuild in better materials
-    if (mine.length && avail > 1) {
-      let up = 0; const per = Math.ceil((4 + cs.length * 0.5) * (fortD ? 2.5 : 1));
-      for (const i of mine) {
-        if (up >= per || M.wall[i] >= avail || M.wallHp[i] < 60) continue;
-        if (!pay(wallCost(civ, avail) - wallCost(civ, M.wall[i]) * 0.5)) break;
-        M.wall[i] = avail; up++; changed = true;
-      }
-      if (up && (civ._wallT || 0) < avail) { civ._wallT = avail; log('war', `🧱 The ${civ.adj} begin rebuilding their walls as a ${WALL_TIERS[avail].n.toLowerCase()}: ${WALL_TIERS[avail].d}.`, { civ: civ.id, x: mine[0] % W, y: (mine[0] / W) | 0, why: `a new age brings new walls (strength ${WALL_TIERS[avail].str} a section, against ${WALL_TIERS[avail - 1].str} before)` }); }
-    }
-    // 3. new walls along the borders, nearest the towns and facing the most dangerous neighbours first
-    if (cs.length >= WALL_MIN_TOWNS) {
-      const cap = Math.min(520, (25 + 12 * cs.length) * (fortD ? 1.5 : 1));
-      const per = Math.ceil((3 + cs.length * 0.6) * (fortD ? 2.5 : 1));
-      const L = cand.get(civ.id);
-      if (L && mine.length < cap) {
-        const threat = new Map(), sc = [];
-        const th = nb => { if (threat.has(nb)) return threat.get(nb); const r = rel(civ.id, nb), o = G.civs[nb]; let v = r.war ? 4 : (r.ally || r.pact > G.year) ? 0.25 : (o.vassalOf === civ.id || civ.vassalOf === nb) ? 0.2 : (r.v < -20 || r.grudge > 20) ? 2 : 1; if (o.horde) v = 3; threat.set(nb, v); return v; };
-        for (let k = 0; k < L.length; k += 3) {
-          if (th(L[k + 1]) < 0.3) continue; // no walls against allies, vassals or the overlord
-          const i = L[k], c = cityMap.get(L[k + 2]); const x = i % W, y = (i / W) | 0;
-          let adj = 0; for (let q = 0; q < 8; q++) { const nx = x + DX8[q], ny = y + DY8[q]; if (inB(nx, ny) && M.wall[ny * W + nx] && M.wallCiv[ny * W + nx] === civ.id) adj = 1; }
-          sc.push([i, th(L[k + 1]) * (adj ? 1.7 : 1) / (1 + Math.hypot(c.x - x, c.y - y) * 0.2) * (0.9 + rnd() * 0.2), L[k + 1], c]);
-        }
-        sc.sort((a, b) => b[1] - a[1]);
-        let built = 0, firstNb = -1;
-        for (const [i, , nb, c] of sc) {
-          if (built >= per || mine.length + built >= cap) break;
-          const T = WALL_TIERS[avail]; let g = wallCost(civ, avail);
-          if (T.stone) { if ((c.stone || 0) >= T.stone) c.stone -= T.stone; else g *= 1.4; }
-          if (!pay(g)) break;
-          M.wall[i] = avail; M.wallHp[i] = 100; M.wallCiv[i] = civ.id; built++; changed = true; if (firstNb < 0) firstNb = nb;
-        }
-        if (built && !civ._wallLog) { civ._wallLog = 1; civ._wallT = Math.max(civ._wallT || 0, avail); const o = G.civs[firstNb]; log('war', `🧱 The ${civ.name} begin a ${WALL_TIERS[avail].n.toLowerCase()} along their border${o ? ' with the ' + o.name : ''}.`, { civ: civ.id, civs: o ? [civ.id, o.id] : [civ.id], x: sc[0][0] % W, y: (sc[0][0] / W) | 0, major: civ.id === G.patron, why: `${cs.length} towns are worth defending; an enemy army must batter a section down before it can pass, and the walls hold the border in place` }); }
-      }
-    }
-    // 4. forts on the frontier
-    if (cs.length >= 5 && (civ.era || 0) >= 1) {
-      const have = G.forts.filter(f => f.hp > 0 && f.civ === civ.id).length;
-      if (have < maxForts(civ) && civ.id !== G.patron) {
-        const L = cand.get(civ.id); let best = -1, bs = 0;
-        if (L) for (let k = 0; k < L.length; k += 3) {
-          const i = L[k], x = i % W, y = (i / W) | 0; if (fortSite(civ, i)) continue;
-          let d = 1e9; for (const c of cs) d = Math.min(d, Math.hypot(c.x - x, c.y - y)); if (d < 3) continue;
-          const r = rel(civ.id, L[k + 1]); const s = (r.war ? 4 : r.v < -20 ? 2 : 1) * (1 + Math.min(d, 10) * 0.1) * (0.8 + rnd() * 0.4);
-          if (s > bs) { bs = s; best = i; }
-        }
-        if (best >= 0 && pay(fortCost(civ))) buildFort(civ, best);
-      }
-    }
     // 5. towers on the walls of big walled towns (Fortify decree, or a cautious nation with gold to spare)
     if (fortD || (civ.traits.agg ?? 0.5) < 0.4) {
       let n = fortD ? 2 : 1;
@@ -3743,19 +3646,10 @@ function wallsYear() {
       const g = Math.max(0, civ.treasury - (civ._reserve || 30)) * (dec === 'crusade' ? 0.08 : 0.04);
       if (g > 30) { spend(civ, 'warchest', g); if ((civ.siegeTrain || -1) < G.year - 1 && civ.id === G.patron) log('war', `⚒️ The ${civ.adj} pay for a siege train: their armies batter walls 50% faster.`, { civ: civ.id, why: `${fmt(g)} gold from the war chest` }); civ.siegeTrain = G.year + 1; }
     }
-    // towns near intact walls or a fort of their own count one more defence point
     for (const c of cs) c.nwall = 0;
-    if (mine.length || G.forts.length) for (const c of cs) {
-      if (G.forts.some(f => f.hp > 0 && f.civ === civ.id && Math.abs(f.x - c.x) + Math.abs(f.y - c.y) <= 7)) { c.nwall = 1; continue; }
-      for (const i of mine) { if (M.wallHp[i] > 0 && Math.abs(i % W - c.x) + Math.abs(((i / W) | 0) - c.y) <= 6) { c.nwall = 1; break; } }
-    }
     // city walls mend between sieges
     for (const c of cs) if ((c.b.walls || 0) > 0 && (c.whp ?? 100) < 100 && G.tick - c.besieged > 12) { const g = (100 - (c.whp ?? 100)) * c.b.walls * 0.25; if (goldOk(civ, g)) { spend(civ, 'defence', g); c.whp = Math.min(100, (c.whp ?? 100) + 45); } }
   }
-  // forts: lost with their land, decay if abandoned
-  for (const f of G.forts) { if (f.hp <= 0) continue; const o = tileCiv(f.t); if (o !== f.civ) { if (o >= 0) { f.civ = o; f.hp = Math.min(f.hp, 50); G.fortVer = (G.fortVer || 0) + 1; } else { f.hp -= 20; if (f.hp <= 0) G.fortVer = (G.fortVer || 0) + 1; } } else if (f.hp < 100 && G.tick - (f.hitT || -99) > 10) f.hp = Math.min(100, f.hp + 30); }
-  G.forts = G.forts.filter(f => f.hp > 0 || G.year - (f.deadY || G.year) < 30);
-  if (changed) bumpWalls();
 }
 
 // ---------------- armies against walls and forts ----------------
@@ -3817,16 +3711,7 @@ let PATH_CIV = -1; // whose army is looking for a road (walls add no detour: an 
 function armyPath(civId, s, t, naval, maxNodes) { PATH_CIV = civId; try { return findPath(s, t, naval, maxNodes); } finally { PATH_CIV = -1; } }
 
 // ---------------- panels ----------------
-function civWallsHtml(civ) {
-  ensureWalls();
-  let n = 0, hpSum = 0, br = 0; const tiers = {};
-  for (let i = 0; i < M.N; i++) if (M.wall[i] && M.wallCiv[i] === civ.id) { n++; hpSum += M.wallHp[i]; if (!M.wallHp[i]) br++; tiers[M.wall[i]] = (tiers[M.wall[i]] || 0) + 1; }
-  const forts = (G.forts || []).filter(f => f.hp > 0 && f.civ === civ.id);
-  const cs = citiesOf(civ.id).length;
-  if (!n && !forts.length) return `<div class="mini dim">🧱 No walls yet${cs < WALL_MIN_TOWNS ? ` (a nation raises them once it has ${WALL_MIN_TOWNS} towns)` : ' (they go up along borders with other nations, paid from the treasury)'}.</div>`;
-  const tn = Object.entries(tiers).sort((a, b) => b[0] - a[0]).map(([t, k]) => `${k} ${WALL_TIERS[t].n.toLowerCase()}`).join(', ');
-  return `<div class="mini" title="Walls go up along borders with other nations. An enemy army must batter a section down before it can pass; sections are mended after the fighting and rebuilt in better materials with each age.">🧱 <b>${n}</b> wall sections (${tn}) · ${Math.round(hpSum / Math.max(1, n))}% intact${br ? ` · <span style="color:#f08a70">${br} breached</span>` : ''}${forts.length ? ` · 🏯 ${forts.length} fort${forts.length > 1 ? 's' : ''}` : ''}${(civ.siegeTrain || -1) >= G.year ? ' · ⚒️ siege train' : ''}</div>`;
-}
+function civWallsHtml(civ) { return ''; } // national walls and forts were removed
 
 'use strict';
 // ============================================================
@@ -4275,19 +4160,6 @@ const Powers = {
     const g = 300 + civ.st.pop * 0.05; earn(civ, 'gods', g);
     const cap = cityMap.get(civ.capital); if (cap) Hooks.fx('gold', cap.x, cap.y);
     log('god', `Gold rains from the heavens upon the ${civ.name} (+${fmt(g)}).`, { civ: civ.id });
-  },
-  outpost(x, y) {
-    const tx = clamp(Math.round(x), 0, M.W - 1), ty = clamp(Math.round(y), 0, M.H - 1), t = ty * M.W + tx;
-    const say = m => { if (G._actor !== 1) toast(m); return false; };
-    const o = tileCiv(t); if (o < 0) return say('Choose land that belongs to a nation: the fort is theirs to man.');
-    const civ = G.civs[o]; if (civ.horde) return say('A horde builds no forts.');
-    const bad = fortSite(civ, t); if (bad) return say(`A fort cannot go there: ${bad}.`);
-    const have = (G.forts || []).filter(f => f.hp > 0 && f.civ === civ.id).length, cap = maxForts(civ);
-    if (have >= cap && !sandboxFree()) return say(`The ${esc(civ.name)} already hold ${have} fort${have === 1 ? '' : 's'}, as many as ${citiesOf(civ.id).length} towns can man (one per 5 towns${civ.id === G.patron ? ', and one more for your people' : ''}).`);
-    const f = buildFort(civ, t, 'raised by the gods: an enemy army that comes near must take it first, and it supplies armies marching from it');
-    Hooks.fx('faith', tx, ty);
-    if (G._actor !== 1) toast(`🏯 A ${f.name.toLowerCase()} rises for the ${esc(civ.name)}.`, 'god');
-    return true;
   },
   vein(x, y) {
     const tx = clamp(Math.round(x), 0, M.W - 1), ty = clamp(Math.round(y), 0, M.H - 1), r = strikeVein(tx, ty); if (!r) return false;
@@ -4947,7 +4819,7 @@ const PRAYER_YEARS = 5; // a prayer waits this many game years for an answer
 // ---------------- the ages ----------------
 // In a contest the great powers unlock with the ages, for both gods. Sandbox and free play have them all.
 const AGES = [
-  { y: 0, n: 'Age of Dawn', icon: '🌅', d: 'The gods can only nurture. Choose a people, found a faith, bless and heal.', k: ['chosen', 'prophet', 'ward', 'harvest', 'heal', 'favor', 'gold', 'vein', 'longlife', 'march', 'rally', 'callArms', 'shrine', 'blessArms', 'fortify', 'barracks', 'outpost', 'forest', 'bloom'] },
+  { y: 0, n: 'Age of Dawn', icon: '🌅', d: 'The gods can only nurture. Choose a people, found a faith, bless and heal.', k: ['chosen', 'prophet', 'ward', 'harvest', 'heal', 'favor', 'gold', 'vein', 'longlife', 'march', 'rally', 'callArms', 'shrine', 'blessArms', 'fortify', 'barracks', 'forest', 'bloom'] },
   { y: 60, n: 'Age of Kings', icon: '👑', d: 'The gods meddle in the affairs of kings. The Cradle years are over: your people can be attacked.', k: ['golden', 'enlighten', 'sanctuary', 'submit', 'raise', 'ally', 'peace', 'war', 'discord', 'revolt', 'strikeArmy', 'fire', 'drought'] },
   { y: 150, n: 'Age of Wrath', icon: '⚡', d: 'The gods may strike cities and kings directly.', k: ['smite', 'plague', 'flood', 'quake', 'assassinate', 'seed', 'desert', 'lower'] },
   { y: 300, n: 'Age of Ruin', icon: '☄️', d: 'The great catastrophes are unleashed.', k: ['meteor', 'volcano', 'horde', 'nuke'] },
@@ -6177,10 +6049,6 @@ function stewardYear() {
         if (v) act(`set the ${me.name} against the ${v.name}`, () => { Powers.war(me, v); if (can('blessArms')) Powers.blessArms(me); });
       }
       if ((st === 'conquest' || me._atWar) && can('barracks')) { const c = mineC.filter(c => (c.b.barracks || 0) < 3).sort((a, b) => b.pop - a.pop)[0]; if (c && (G.year % 6 === 0 || rich)) act(`built barracks in ${c.name}`, () => Powers.barracks(c)); }
-      if (me._atWar && can('outpost') && (G.forts || []).filter(f => f.hp > 0 && f.civ === me.id).length < maxForts(me)) {
-        let t = -1; const cap = cityMap.get(me.capital); for (const c of mineC.slice().sort((a, b) => a.pop - b.pop)) { if (t >= 0) break; for (let k = 0; k < 24 && t < 0; k++) { const x = c.x + ((k * 7) % 9) - 4, y = c.y + ((k * 5) % 9) - 4; if (!inB(x, y)) continue; const i = y * M.W + x; if (tileCiv(i) === me.id && !fortSite(me, i)) t = i; } }
-        if (t >= 0) act(`raised a fort for the ${me.name}`, () => Powers.outpost(t % M.W, (t / M.W) | 0));
-      }
     }
   } catch (e) { if (typeof reportError === 'function') reportError(e, 'steward'); }
   finally { window.toast = toast0; }
@@ -6195,7 +6063,7 @@ function stewardHtml() {
   const st = G.gods.steward;
   const L = G.gods.stewLog || [];
   const log1 = st && L.length ? `<div class="rs"><b>What it did lately:</b><ul class="stewlog">${L.slice(0, 5).map(e => `<li><small>Year ${e.y}</small> ${esc(e.did.join(', '))}${e.spent > 0 ? ` <small>(${e.spent} belief)</small>` : ''}</li>`).join('')}</ul></div>` : st ? `<div class="rs dim">It acts at the turn of each year; its first report comes then.</div>` : '';
-  return `<h3>🤖 Steward</h3>${fold('steward', 'What does the steward do?', `<div class="rs">Let a steward act for you once a year, also after the contest is won. It answers prayers, dispels omens, heals plague, ends famines, guards your people in war, spreads your faith (Faith), and marches, builds barracks and forts (Conquest); Balanced does both. It keeps 40 belief in reserve, but when your store is nearly full it spends freely so nothing is wasted. Each year it writes what it did in the chronicle. You can still act yourself at any time.</div>`)}${log1}<div class="acts">${['off', 'faith', 'balanced', 'conquest'].map(k => `<button class="${(st || 'off') === k ? 'hl' : ''}" data-act="steward:${k}">${k === 'off' ? '✋ Off' : STEWARD[k]}</button>`).join('')}</div>`;
+  return `<h3>🤖 Steward</h3>${fold('steward', 'What does the steward do?', `<div class="rs">Let a steward act for you once a year, also after the contest is won. It answers prayers, dispels omens, heals plague, ends famines, guards your people in war, spreads your faith (Faith), and marches and builds barracks (Conquest); Balanced does both. It keeps 40 belief in reserve, but when your store is nearly full it spends freely so nothing is wasted. Each year it writes what it did in the chronicle. You can still act yourself at any time.</div>`)}${log1}<div class="acts">${['off', 'faith', 'balanced', 'conquest'].map(k => `<button class="${(st || 'off') === k ? 'hl' : ''}" data-act="steward:${k}">${k === 'off' ? '✋ Off' : STEWARD[k]}</button>`).join('')}</div>`;
 }
 
 'use strict';
@@ -8576,7 +8444,6 @@ const TOOLS = [
   { k: 'callArms', i: '📣', n: 'Call to Arms', t: 'civ', d: 'Click a nation: every one of its cities fills its garrison at once (half the men come from the townsfolk), and its defenders fight at +25% for 10 years. The answer to an invasion — 📯 March is the attack. Once every 12 years per nation.' },
   { k: 'fortify', i: '🏰', n: 'Fortify', t: 'city', d: 'Raise a city one defence rank — Bronze, Silver, Gold, Platinum, Diamond, Master, Grandmaster — mend its walls and fill its garrison. Adds a wall level; once the walls are as high as they go, +30% defence for 20 years; then a ring of towers (up to two). The same city can be fortified once every 15 years, and its size caps its rank (Master needs a Great City, Grandmaster a Metropolis). In a siege the town’s walls must be battered down before the garrison can be reached, and a higher rank makes that take longer.' },
   { k: 'barracks', i: '⛺', n: 'Barracks', t: 'city', d: 'Build a war camp beside a city (up to 3 levels: camp, barracks, army base). More soldiers stand ready, armies raised nearby are better armed, and 📯 Marches from it are much larger.' },
-  { k: 'outpost', i: '🏯', n: 'Outpost', t: 'tile', d: 'Raise a fort on a nation’s own land, best on a frontier: an enemy army that comes within a tile must take it before it can pass, it supplies that nation’s armies marching nearby, and towns within 7 tiles count one more defence point. Built from the age’s materials (stockade, keep, star fort, bunkers). A nation can hold one fort per 5 towns (yours one more).' },
   { k: 'shrine', i: '⛩️', n: 'Shrine', t: 'city', d: 'Raise a shrine in a city of your faith. For as long as it keeps your faith, the cities within 9 tiles are drawn toward it — a small mission that never ends. One shrine in the Dawn, one more with each age.' },
   { k: 'sanctuary', i: '🕍', n: 'Sanctuary', t: 'city', d: 'A great temple of the city’s faith. Cities of that faith within 6 tiles become twice as hard to convert — a shield for your heartland against the rival’s preachers.' },
   { k: 'blessArms', i: '🛡️', n: 'Bless Arms', t: 'civ', d: 'For 15 years the nation’s soldiers fight at +50% strength, suffer less attrition, regain morale, and its levies refill at once.' },
@@ -9371,7 +9238,7 @@ function legendMode() {
   if (m === 'political') {
     const al = alive().filter(c => !c.horde).sort((a, b) => b.st.land - a.st.land);
     return `<p>Each nation’s territory in its own colour. Click a territory for details.</p>${al.slice(0, 8).map(c => `<div class="li click" data-act="civ:${c.id}" title="${esc(c.name)} — ${fmt(c.st.pop)} people, ${c.st.cities} cities"><span class="sw" style="background:${c.colorStr}"></span>${esc(c.name)}</div>`).join('')}${al.length > 8 ? `<div class="li dim">+ ${al.length - 8} more nations</div>` : ''}
-    <div class="li">${SYM.border} National border</div><div class="li">${SYM.province} Province of a city</div><div class="li">${SYM.front} War front (nations at war)</div><div class="li" title="Palisade → stone wall → castle wall → bastion line → concrete line. An enemy army must batter a section down before it can pass.">${SYM.wall} National walls (zoom in)</div><div class="li" title="An enemy army that comes near a fort must storm it before it can march on.">${SYM.fort} Forts: must be stormed</div><div class="li">${SYM.route} Trade routes (zoom in)</div>`;
+    <div class="li">${SYM.border} National border</div><div class="li">${SYM.province} Province of a city</div><div class="li">${SYM.front} War front (nations at war)</div><div class="li" title="An enemy army that comes near a fort must storm it before it can march on.">${SYM.fort} Forts: must be stormed</div><div class="li">${SYM.route} Trade routes (zoom in)</div>`;
   }
   if (m === 'terrain') {
     const seen = new Set(); const items = [];
