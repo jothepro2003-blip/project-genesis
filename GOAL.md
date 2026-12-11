@@ -161,3 +161,9 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
 - New cities must keep further from existing ones: small 7.5 tiles (was 6.6), medium 8 (was 5.6), large 7.8 (was 5.4); tiny stays 7.5.
 - Measured at year 300: medium worlds have about 166 cities instead of 281, large about 293 instead of 453. The number of nations and wars stays about the same, and a typical city has about twice the people, so towns look like towns.
 - Provinces reach further to match (they already scale with the gap).
+
+## Patch 7.11: better mountains (2026-12-12)
+- Mountains in 3D get sharp crests, spurs and gullies from ridged noise, added only where the ground is already high (no change to lowlands, coasts or towns, which keep their flat ground). The roughness varies across the map, so some ranges are craggy and some gentler.
+- Snow sits along the crests; bare rock shows on the steep faces.
+- The ground texture on cliffs runs up the face instead of being stretched into vertical smears, and the rock banding is softer and less regular.
+- Looks only: the simulation's terrain is unchanged.

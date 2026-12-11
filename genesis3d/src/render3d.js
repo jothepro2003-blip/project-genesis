@@ -90,7 +90,16 @@ function detail(x, y, base) { // fine relief so slopes are not glassy
   const n = fbm(x * 0.9, y * 0.9) - 0.5;
   return n * (land ? 0.12 + Math.min(1, base / HMAX) * 0.9 : 0.15);
 }
-function hAt(x, y) { const b = hGrid(x - 0.5, y - 0.5); return b + detail(x, y, b) * (1 - flatAt(x, y) * 0.92); } // game coords (tile i spans [i, i+1))
+// Mountains: sharp crests, spurs and gullies from ridged noise, only where the ground is already high, so the
+// smooth tile heights don't read as blobs. A slight warp keeps the ridges from lining up with the map grid.
+function ridged(x, y) {
+  const wx = x + (vnoise(x * 0.27 + 11, y * 0.27) - 0.5) * 2.4, wy = y + (vnoise(x * 0.27, y * 0.27 + 23) - 0.5) * 2.4;
+  let s = 0, a = 0.6, f = 0.3, ws = 0;
+  for (let k = 0; k < 3; k++) { const r = 1 - Math.abs(2 * vnoise(wx * f + k * 17.3, wy * f - k * 9.1) - 1); s += r * r * a; ws += a; a *= 0.5; f *= 2.05; }
+  return s / ws;
+}
+function mountK(b) { return smooth(0.2 * HMAX, 0.55 * HMAX, b); }
+function hAt(x, y) { const b = hGrid(x - 0.5, y - 0.5), fl = 1 - flatAt(x, y) * 0.92, m = mountK(b); return b + detail(x, y, b) * fl + (m > 0 ? m * (ridged(x, y) - 0.32) * HMAX * (0.25 + 0.25 * vnoise(x * 0.06 + 5, y * 0.06)) * fl : 0); } // game coords (tile i spans [i, i+1))
 G3.hAt = hAt;
 
 // ---------- terrain ----------
@@ -158,10 +167,11 @@ function buildTerrain() {
       vec3 gc = diffuseColor.rgb;
       gc = mix(gc, gc*vec3(1.16, 1.02, 0.74), dry*0.42*landK*(1.0 - slopeK));
       gc = mix(gc, gc*vec3(0.74, 0.88, 0.78), lush*0.38*landK);
-      float dn = tn2(gp*9.0)*0.4 + tn2(gp*23.0)*0.32 + tn2(gp*61.0)*0.18 + tn2(gp*150.0)*0.1;
+      vec2 sp = mix(gp, vec2(vWP.x + vWP.z, vWP.y*1.6), smoothstep(0.25, 0.6, 1.0 - vWN.y)); // on cliffs, run the grain up the face instead of stretching it
+      float dn = tn2(sp*9.0)*0.4 + tn2(sp*23.0)*0.32 + tn2(sp*61.0)*0.18 + tn2(sp*150.0)*0.1;
       gc *= 0.8 + dn*0.4;
-      float strata = 0.5 + 0.5*sin(vWP.y*16.0 + tn2(gp*1.7)*5.0 + tn2(gp*6.0)*1.5);
-      gc *= mix(1.0, 0.78 + strata*0.3, slopeK*landK);
+      float strata = 0.5 + 0.5*sin(vWP.y*9.0 + tn2(gp*0.9)*7.0 + tn2(sp*4.0)*2.5);
+      gc *= mix(1.0, 0.86 + strata*0.18 + (tn2(sp*3.0) - 0.5)*0.2, slopeK*landK);
       // farmland: each farmed tile is split into a patchwork of plots with furrows, hedge gaps and the odd fallow plot
       vec2 ti = floor(gp); vec4 fd = texture2D(uField, (ti + 0.5) / uMapSize);
       if (fd.a > 0.01) {
@@ -183,7 +193,7 @@ function buildTerrain() {
       diffuseColor.rgb = mix(diffuseColor.rgb, tcol.rgb, ta);`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
         // small bumps catch the light, so the ground reads as soil, grass and stone rather than plastic
-        vec2 q = vWP.xz; float e = 0.04;
+        vec2 q = mix(vWP.xz, vec2(vWP.x + vWP.z, vWP.y*1.6), smoothstep(0.25, 0.6, 1.0 - vWN.y)); float e = 0.04;
         #define BH(v) (tn2((v)*2.3)*0.45 + tn2((v)*6.5)*0.33 + tn2((v)*17.0)*0.22)
         float gx = (BH(q + vec2(e, 0.0)) - BH(q - vec2(e, 0.0))) / (2.0*e), gz = (BH(q + vec2(0.0, e)) - BH(q - vec2(0.0, e))) / (2.0*e);
         float rk = smoothstep(0.12, 0.45, 1.0 - vWN.y), fadeB = 1.0 - smoothstep(60.0, 220.0, length(cameraPosition - vWP));
