@@ -167,3 +167,10 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
 - Snow sits along the crests; bare rock shows on the steep faces.
 - The ground texture on cliffs runs up the face instead of being stretched into vertical smears, and the rock banding is softer and less regular.
 - Looks only: the simulation's terrain is unchanged.
+
+## Patch 7.12: day and night (2026-12-12)
+- In 3D the world now turns through day and night in real time: about 7 minutes in all, mostly day, then a warm orange dusk with the sun low and long shadows, a short blue moonlit night, and a dawn.
+- At night each town glows with a warm pool of light and twinkling windows, bigger and brighter with more people; a town under siege glows red. From far out the whole map shows where the people live.
+- The sea, the sky, the clouds, the grass and the far islands all darken and take the moon's colour; the sun's glint on the water becomes the moon's.
+- The ☾ button on the compass turns the cycle off (always day) and back on; the choice is remembered. The War Room always stays in its own light.
+- `G3.timeOfDay(t)` fixes the time for screenshots and tests (0.3 day, 0.7 dusk, 0.82 night); `G3.timeOfDay(null)` lets it run again.

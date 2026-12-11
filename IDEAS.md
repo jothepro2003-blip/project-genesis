@@ -21,7 +21,7 @@ Marks: ★ = you love it · ? = maybe, decide later · (designer) = needs models
 7. ✔ **Islands on every side of the map** (Patch 7.6): they were placed on a random side each, so one side could be bare when you turned round; now spread evenly round the whole map, corners included.
 8. ✔ **Fewer cities** (Patch 7.10): minimum gap between cities raised (small 6.6→7.5, medium 5.6→8, large 5.4→7.8; tiny unchanged at 7.5). Medium at year 300: about 166 cities instead of 281; large: about 293 instead of 453. Nations and wars about the same; the typical city has about twice the people.
 9. **World generation**: ✔ better-looking mountains (Patch 7.11: ridged crests, spurs and gullies; snow follows the ridges; rock texture runs up cliff faces instead of smearing). Still to do: high plateaus a kingdom can sit on above the rest (cliffs round them, passes in), ideally with a defensive benefit.
-5. Start **day and night** (see below).
+5. ✔ **Day and night** (Patch 7.12): a 7-minute cycle with a warm dusk and a short moonlit night; towns glow by population (red under siege); ☾ button turns it off. Ideas left: moon on the water as a proper reflection, lit roads between towns, a slower or faster cycle setting.
 6. ✔ **War Room touch-up** (done 2026-12-12): painted-on wood grain, veined marble, woven carpet with a diamond lattice, engraved and tarnished gold, stone blocks, plaster and leather; real reflections on metal and marble; light pools round the table and the hall falls into warm shadow; sunbeams with drifting dust through the back windows; chairs and table cast shadows. Same model, no extra triangles. Next step if it still isn't enough: small texture images from the designer.
 
 ---

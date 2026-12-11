@@ -30,6 +30,7 @@ let HMAX = 9, SUB = 3, Hs = null, Wt = 0, Ht = 0;
 // and the terrain's own colour + height per vertex (for grass to stand on the ground and take its colour)
 let fieldTex = null, fieldData = null, grassMaskTex = null, grassMask = null, groundTex = null, groundData = null;
 const uBump = { value: 1 }, uField = { value: null }, uMapSize = { value: new THREE.Vector2(1, 1) }, uLine = { value: 1 };
+const uDim = { value: new THREE.Color(1, 1, 1) }, uGlint = { value: new THREE.Color(1, 1, 1) }; // day and night: how dark unlit things get, and the sun's (or moon's) glint colour
 const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpC = new THREE.Color();
 const ray = new THREE.Raycaster(); const uWash = { value: 1 };
 let yaw = 0, tiltAdj = 0; // player orbit (middle mouse / Alt-drag)
@@ -432,7 +433,7 @@ function buildWater() {
     transparent: true, fog: true, depthWrite: false,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uTime: { value: 0 }, uDepth: { value: depthTex }, uSize: { value: new THREE.Vector2(Wt, Ht) }, uSun: { value: new THREE.Vector3(0.5, 0.7, 0.3) },
-      uSkyTop: { value: new THREE.Color(0x4f6d8c) }, uSkyHor: { value: new THREE.Color(0xb4c0c8) },
+      uSkyTop: { value: new THREE.Color(0x4f6d8c) }, uSkyHor: { value: new THREE.Color(0xb4c0c8) }, uDim, uGlint,
     }]),
     vertexShader: `varying vec3 vW;
       #include <fog_pars_vertex>
@@ -440,7 +441,7 @@ function buildWater() {
       #include <fog_vertex>
       }`,
     fragmentShader: `precision highp float;
-      uniform float uTime; uniform sampler2D uDepth; uniform vec2 uSize; uniform vec3 uSun; uniform vec3 uSkyTop; uniform vec3 uSkyHor; varying vec3 vW;
+      uniform float uTime; uniform sampler2D uDepth; uniform vec2 uSize; uniform vec3 uSun; uniform vec3 uSkyTop; uniform vec3 uSkyHor; uniform vec3 uDim; uniform vec3 uGlint; varying vec3 vW;
       #include <fog_pars_fragment>
       float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
@@ -488,8 +489,9 @@ function buildWater() {
         body += vec3(0.75,0.95,0.9)*caus;
         vec3 r = reflect(-V, n);
         vec3 col = mix(body, skyCol(r)*0.8, fres*0.5);
+        col *= uDim;
         vec3 L = normalize(uSun); float sd = max(dot(r, L), 0.0);
-        col += vec3(1.0,0.95,0.82) * (pow(sd, 350.0)*5.0 + pow(sd, 40.0)*0.25);
+        col += vec3(1.0,0.95,0.82) * uGlint * (pow(sd, 350.0)*5.0 + pow(sd, 40.0)*0.25);
         // surf: bands of foam rolling in towards the shore, and a white edge on the sand
         float shore = 1.0 - smoothstep(0.0, 0.11, depth);
         float bands = 0.5 + 0.5*sin(depth*95.0 - uTime*2.2 + n2(vW.xz*1.5)*4.0);
@@ -498,7 +500,7 @@ function buildWater() {
         // white caps on the open sea, close up
         float cap = smoothstep(0.82, 1.0, n2(vW.xz*1.2 + uTime*0.15)) * smoothstep(0.4, 0.9, depth) * smoothstep(0.35, 0.6, length(sl)) * (1.0 - smoothstep(20.0, 60.0, camD));
         foam = max(foam*inside, cap*0.6);
-        col = mix(col, vec3(0.82,0.86,0.86), foam*0.85);
+        col = mix(col, vec3(0.82,0.86,0.86)*uDim, foam*0.85);
         float a = mix(0.8, 0.97, smoothstep(0.0, 0.25, depth));
         gl_FragColor = vec4(col, max(mix(a, 1.0, smoothstep(-6.0, 0.0, dout)), foam));
         #include <tonemapping_fragment>
@@ -514,11 +516,11 @@ function buildSky() {
   const geo = new THREE.SphereGeometry(1, 32, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { uTop: { value: new THREE.Color(0x4f6d8c) }, uHor: { value: new THREE.Color(0xb4c0c8) }, uSun: { value: new THREE.Vector3(0.5, 0.7, 0.3) } },
+    uniforms: { uTop: { value: new THREE.Color(0x4f6d8c) }, uHor: { value: new THREE.Color(0xb4c0c8) }, uSun: { value: new THREE.Vector3(0.5, 0.7, 0.3) }, uGlint },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }',
-    fragmentShader: `uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSun; varying vec3 vD;
+    fragmentShader: `uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uGlint; varying vec3 vD;
       void main(){ float h = clamp(vD.y,0.0,1.0); vec3 c = mix(uHor, uTop, pow(h,0.55)); float s = max(dot(normalize(vD), normalize(uSun)),0.0);
-        c += vec3(1.0,0.9,0.7)*(pow(s,600.0)*2.0 + pow(s,12.0)*0.18); gl_FragColor = vec4(c,1.0);
+        c += vec3(1.0,0.9,0.7)*uGlint*(pow(s,600.0)*2.0 + pow(s,12.0)*0.18); gl_FragColor = vec4(c,1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -970,18 +972,18 @@ function buildClouds() {
   geo.instanceCount = size.length;
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
-    uniforms: { uTex: { value: puffTexture() }, uWind: { value: 0 }, uSpan: { value: Wt * 1.3 }, uX0: { value: -Wt * 0.15 }, uOp: { value: 0.6 }, uWar: { value: 0 }, uMap: { value: new THREE.Vector2(Wt, Ht) }, uSun: { value: new THREE.Vector3(0.6, 0.62, 0.38) } },
+    uniforms: { uTex: { value: puffTexture() }, uWind: { value: 0 }, uSpan: { value: Wt * 1.3 }, uX0: { value: -Wt * 0.15 }, uOp: { value: 0.6 }, uWar: { value: 0 }, uDim, uMap: { value: new THREE.Vector2(Wt, Ht) }, uSun: { value: new THREE.Vector3(0.6, 0.62, 0.38) } },
     vertexShader: `attribute vec3 aPos; attribute float aSize; attribute float aShade; uniform float uWind; uniform float uSpan; uniform float uX0; uniform float uWar; uniform vec2 uMap; varying vec2 vUv; varying float vSh; varying float vEdge;
       void main(){ vec3 c = aPos; c.x = uX0 + mod(c.x - uX0 + uWind, uSpan);
         vec4 mv = viewMatrix*vec4(c, 1.0); float a = aSize*7.3; float ca = cos(a), sa = sin(a);
         vec2 q = vec2(position.x*ca - position.y*sa, position.x*sa + position.y*ca);
         mv.xy += q*aSize*2.2; vUv = uv;
         float ed = min(min(c.x, uMap.x - c.x), min(c.z, uMap.y - c.z)); vEdge = mix(1.0, smoothstep(0.0, 6.0, ed), uWar); vSh = aShade; gl_Position = projectionMatrix*mv; }`,
-    fragmentShader: `uniform sampler2D uTex; uniform float uOp; varying vec2 vUv; varying float vSh; varying float vEdge;
+    fragmentShader: `uniform sampler2D uTex; uniform float uOp; uniform vec3 uDim; varying vec2 vUv; varying float vSh; varying float vEdge;
       void main(){ float a = texture2D(uTex, vUv).a; if (a < 0.01) discard;
         float lit = clamp(vSh*0.7 + vUv.y*0.5, 0.0, 1.0);
         vec3 c = mix(vec3(0.5, 0.54, 0.6), vec3(1.0, 0.97, 0.92), lit);
-        gl_FragColor = vec4(c, a*uOp*vEdge);
+        gl_FragColor = vec4(c*uDim*uDim, a*uOp*vEdge);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -1049,15 +1051,15 @@ function buildGrass() {
         vec4 mvPosition = viewMatrix*vec4(pos, 1.0); gl_Position = projectionMatrix*mvPosition;
         #include <fog_vertex>
       }`,
-    fragmentShader: `varying vec3 vCol; varying float vTip;
+    fragmentShader: `varying vec3 vCol; varying float vTip; uniform vec3 uDim;
       #include <fog_pars_fragment>
-      void main(){ vec3 c = vCol*mix(0.45, 1.3, vTip) + vec3(0.02, 0.03, 0.0)*vTip; gl_FragColor = vec4(c, 1.0);
+      void main(){ vec3 c = (vCol*mix(0.45, 1.3, vTip) + vec3(0.02, 0.03, 0.0)*vTip)*uDim*(0.55 + 0.45*uDim); gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   });
-  mat.uniforms.uGround = { value: groundTex }; mat.uniforms.uMask = { value: grassMaskTex };
+  mat.uniforms.uGround = { value: groundTex }; mat.uniforms.uMask = { value: grassMaskTex }; mat.uniforms.uDim = { value: new THREE.Color(1, 1, 1) };
   grass = new THREE.Mesh(geo, mat); grass.frustumCulled = false; grass.visible = false; scene.add(grass);
 }
 function updateGrass() {
@@ -1733,7 +1735,7 @@ function syncCamera() {
   scene.fog.near = dist * (G3.war ? 3 : 1.4); scene.fog.far = dist * (G3.war ? 12 : 5.5) + (G3.war ? 400 : 60);
   // the sun follows the view so shadows stay sharp where you look
   const sd = Math.max(40, dist * 1.3);
-  sun.position.set(tx + 0.6 * sd, ty + 0.62 * sd, tz + 0.38 * sd); sun.target.position.set(tx, ty, tz); sun.target.updateMatrixWorld();
+  const el = DN.el; sun.position.set(tx + 0.6 * sd, ty + el * sd, tz + 0.38 * sd); sun.target.position.set(tx, ty, tz); sun.target.updateMatrixWorld();
   const sc = sun.shadow.camera, half = Math.min(140, dist * 1.1 + 6); sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.near = 1; sc.far = sd * 3; sc.updateProjectionMatrix();
 }
 function rayFromScreen(sx, sy) {
@@ -1784,12 +1786,12 @@ function install() {
   window.addEventListener('mousemove', e => { if (!rdrag) return; const dx = e.clientX - rdrag.x, dy = e.clientY - rdrag.y; if (!rdrag.on && Math.abs(dx) + Math.abs(dy) > 4) { rdrag.on = true; UI.orbit = true; } if (rdrag.on) { yaw = rdrag.yaw - dx * 0.0035; tiltAdj = clamp(rdrag.tilt + dy * 0.003, -0.5, 0.45); } }, true);
   window.addEventListener('mouseup', e => { if (rdrag && e.button === 2) { rdrag = null; setTimeout(() => { UI.orbit = false; }, 0); } }, true);
   const cp = document.createElement('div'); cp.id = 'compass3d'; cp.title = 'Turn the map: right-drag, or , and . keys. Click the needle to face north again.';
-  cp.innerHTML = '<button data-r="1">⟲</button><b><i></i></b><button data-r="-1">⟳</button><button data-war title="War room: the world on a war table (G)">🏰</button><button data-home title="Find my nation: fly to your capital (Home key)">★</button><button data-gfx title="Graphics: Auto adjusts to your computer; Low suits computers without a graphics card; High keeps every effect; Ultra is for strong graphics cards" style="font-size:12px">Auto</button>';
+  cp.innerHTML = '<button data-r="1">⟲</button><b><i></i></b><button data-r="-1">⟳</button><button data-war title="War room: the world on a war table (G)">🏰</button><button data-dn title="Day and night: towns light up after dark. Click to keep it always day, or to turn the cycle back on.">☾</button><button data-home title="Find my nation: fly to your capital (Home key)">★</button><button data-gfx title="Graphics: Auto adjusts to your computer; Low suits computers without a graphics card; High keeps every effect; Ultra is for strong graphics cards" style="font-size:12px">Auto</button>';
   cp.style.cssText = 'position:fixed;left:calc((100vw - var(--sideW, 350px)) / 2);transform:translateX(-50%);bottom:86px;display:flex;align-items:center;gap:6px;z-index:5;background:rgba(14,16,20,.72);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:3px 6px;user-select:none;z-index:10';
   document.body.appendChild(cp);
   const st = document.createElement('style'); st.textContent = '#compass3d button{background:none;border:0;color:#e8e2d4;font-size:16px;cursor:pointer;padding:2px 4px}#compass3d button:hover{color:#ffd88a}#compass3d button.on{color:#ffc35a;text-shadow:0 0 6px #ff9a30}#compass3d b{width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.3);position:relative;cursor:pointer;display:block}#compass3d i{position:absolute;left:50%;top:3px;width:0;height:0;margin-left:-4px;border:4px solid transparent;border-bottom:9px solid #e0605a;border-top:0}#compass3d i:after{content:"";position:absolute;left:-4px;top:9px;border:4px solid transparent;border-top:9px solid #ddd;border-bottom:0}body.nopanels #compass3d{display:none}';
   document.head.appendChild(st);
-  let spin = 0; cp.querySelector('[data-war]').onclick = () => setWarRoom(!G3.war);
+  let spin = 0; cp.querySelector('[data-war]').onclick = () => setWarRoom(!G3.war); cp.querySelector('[data-dn]').onclick = () => { G3.dayNight(!DN.on); try { toast(DN.on ? '☾ Day and night: on. Towns light up after dark.' : '☀ Always day.'); } catch (_) { } }; G3.dayNight(DN.on);
   const goHome = () => { const civ = G.patron >= 0 ? G.civs[G.patron] : null; const cap = civ && civ.alive ? cityMap.get(civ.capital) || G.cities.find(c => c.civ === civ.id) : null; if (!cap) { try { toast('You have no nation on the map right now.'); } catch (_) { } return; } R.cam.x = cap.x + 0.5; R.cam.y = cap.y + 0.5; R.cam.z = Math.max(R.cam.z, 11); try { if (typeof select === 'function') select('civ', civ.id); } catch (_) { } };
   cp.querySelector('[data-home]').onclick = goHome; G3.goHome = goHome;
   window.addEventListener('keydown', e => { if (e.key === 'Home' && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) goHome(); });
@@ -1805,6 +1807,78 @@ function install() {
   window.addEventListener('mousemove', e => { if (!orb) return; yaw = orb.yaw - (e.clientX - orb.x) * 0.0035; tiltAdj = clamp(orb.tilt + (e.clientY - orb.y) * 0.003, -0.5, 0.45); e.stopImmediatePropagation(); }, true);
   window.addEventListener('mouseup', e => { if (orb) { orb = null; e.stopImmediatePropagation(); } }, true);
   window.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === ',' || e.key === '<') yaw += 0.25; else if (e.key === '.' || e.key === '>') yaw -= 0.25; else if (e.key === 'Home') { yaw = 0; tiltAdj = 0; } });
+}
+
+// ---------- day and night ----------
+// A slow real-time cycle (7 minutes): a long day, a warm dusk, a short blue moonlit night with the towns lit up
+// by their people (a red glow where a town is under siege), and a dawn. Not in the war room. The ☀ button on the
+// compass turns it off (the world then stays in daylight).
+const DN = { el: 0.62, nt: 0, du: 0, on: true, t0: 0.08, fixed: null };
+try { DN.on = localStorage.getItem('genesis.daynight') !== '0'; } catch (_) { }
+const DN_DAY = { sun: 0xffe6c4, si: 2.15, sky: 0xb3c3d4, gnd: 0x4a3f2c, hi: 1.05, fog: 0xb4c0c8, top: 0x4f6d8c, hor: 0xb4c0c8, dim: [1, 1, 1], gl: [1, 1, 1] };
+const DN_DUSK = { sun: 0xff9a55, si: 1.7, sky: 0xc89a82, gnd: 0x4a3226, hi: 0.85, fog: 0xc89878, top: 0x46557e, hor: 0xe3a273, dim: [0.86, 0.74, 0.68], gl: [1.2, 0.75, 0.45] };
+const DN_NIGHT = { sun: 0x9db4e6, si: 0.55, sky: 0x40507a, gnd: 0x12141c, hi: 0.42, fog: 0x1d2537, top: 0x08101f, hor: 0x223049, dim: [0.3, 0.36, 0.52], gl: [0.7, 0.82, 1.05] };
+const _c1 = new THREE.Color(), _c2 = new THREE.Color(), _c3 = new THREE.Color();
+function dnPhase(t) { // -> [night 0..1, dusk glow 0..1]
+  if (t < 0.66) return [0, 0];
+  if (t < 0.74) { const q = (t - 0.66) / 0.08; return [smooth(0.35, 1, q), Math.sin(Math.PI * q)]; }
+  if (t < 0.9) return [1, 0];
+  if (t < 0.98) { const q = (t - 0.9) / 0.08; return [1 - smooth(0, 0.65, q), Math.sin(Math.PI * q) * 0.8]; }
+  return [0, 0];
+}
+function dnMix(k, du, nt) { // a colour (hex) or number, through dusk to night
+  const a = DN_DAY[k], b = DN_DUSK[k], c = DN_NIGHT[k];
+  if (typeof a === 'number' && k !== 'si' && k !== 'hi') { _c1.set(a).lerp(_c2.set(b), du).lerp(_c3.set(c), nt); return _c1; }
+  if (Array.isArray(a)) return a.map((v, i) => (v + (b[i] - v) * du) * (1 - nt) + c[i] * nt);
+  return (a + (b - a) * du) * (1 - nt) + c * nt;
+}
+function dnPush() { // some materials copy their uniforms when built (those with fog), so hand them the values each frame
+  for (const m of [waterMat, sky && sky.material, clouds && clouds.material, grass && grass.material, farLands && farLands.userData.halo && farLands.userData.halo.material]) {
+    if (!m || !m.uniforms) continue; if (m.uniforms.uDim && m.uniforms.uDim !== uDim) m.uniforms.uDim.value.copy(uDim.value); if (m.uniforms.uGlint && m.uniforms.uGlint !== uGlint) m.uniforms.uGlint.value.copy(uGlint.value);
+  }
+}
+function dayNight() {
+  if (G3.war) { uDim.value.setRGB(1, 1, 1); uGlint.value.setRGB(1, 1, 1); DN.el = 0.62; dnPush(); if (nightLights) nightLights.visible = false; return; }
+  const t = DN.fixed != null ? DN.fixed : ((R.time || 0) / 420 + DN.t0) % 1;
+  let [nt, du] = DN.on || DN.fixed != null ? dnPhase(t) : [0, 0];
+  DN.nt = nt; DN.du = du; DN.el = 0.62 - du * 0.38;
+  sun.color.copy(dnMix('sun', du, nt)); sun.intensity = dnMix('si', du, nt);
+  hemi.color.copy(dnMix('sky', du, nt)); hemi.groundColor.copy(dnMix('gnd', du, nt)); hemi.intensity = dnMix('hi', du, nt);
+  scene.fog.color.copy(dnMix('fog', du, nt));
+  sky.material.uniforms.uTop.value.copy(dnMix('top', du, nt)); sky.material.uniforms.uHor.value.copy(dnMix('hor', du, nt));
+  waterMat.uniforms.uSkyTop.value.copy(dnMix('top', du, nt)); waterMat.uniforms.uSkyHor.value.copy(dnMix('hor', du, nt));
+  const d = dnMix('dim', du, nt), g = dnMix('gl', du, nt); uDim.value.setRGB(d[0], d[1], d[2]); uGlint.value.setRGB(g[0], g[1], g[2]);
+  dnPush();
+  if (nightLights) { nightLights.visible = nt > 0.02; nightLights.material.uniforms.uNight.value = nt; nightLights.material.uniforms.uTime.value = R.time || 0; nightLights.material.uniforms.uFar.value = 1 - smooth(0, 0.6, G3.zoomT || 0); }
+}
+G3.dayNight = on => { DN.on = !!on; try { localStorage.setItem('genesis.daynight', on ? '1' : '0'); } catch (_) { } const b = document.querySelector('#compass3d [data-dn]'); if (b) { b.textContent = on ? '☾' : '☀'; b.classList.toggle('on', !!on); } };
+G3.timeOfDay = t => { DN.fixed = t == null ? null : t; }; G3._dn = { DN, uDim, uGlint, get water() { return water; }, get clouds() { return clouds; } }; // for tests and screenshots: 0..1 (0.8 is the middle of the night)
+// town lights: a warm pool of light over each town, brighter and wider with more people, with lit windows
+// twinkling in it; towns under siege glow red
+let nightLights = null;
+function updateNightLights() {
+  if (!nightLights) {
+    const geo = new THREE.PlaneGeometry(2, 2); geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uNight: { value: 0 }, uTime: { value: 0 }, uFar: { value: 0 } },
+      vertexShader: `uniform float uFar; varying vec2 vUv; varying vec3 vC; varying vec3 vP;
+        void main(){ vUv = uv * 2.0 - 1.0; vC = instanceColor * (1.0 + uFar * 0.8); vec4 w = modelMatrix * instanceMatrix * vec4(position * (1.0 + uFar * 1.6), 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `uniform float uNight; uniform float uTime; varying vec2 vUv; varying vec3 vC; varying vec3 vP;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+        void main(){ float r = length(vUv); if (r > 1.0) discard;
+          float pool = pow(1.0 - r, 2.2) * 0.55;
+          vec2 g = floor(vP.xz * 9.0); float win = step(0.86, h(g)) * (0.6 + 0.4 * sin(uTime * (1.0 + h(g + 3.0) * 2.0) + h(g) * 40.0)) * smoothstep(0.85, 0.3, r);
+          gl_FragColor = vec4(vC * (pool + win * 0.9) * uNight, 1.0); }` });
+    nightLights = new THREE.InstancedMesh(geo, mat, 4000); nightLights.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(4000 * 3), 3);
+    nightLights.frustumCulled = false; nightLights.renderOrder = 4; nightLights.count = 0; scene.add(nightLights);
+  }
+  let n = 0;
+  for (const c of G.cities || []) {
+    if (n >= 4000) break; const cx = c.x + 0.5, cy = c.y + 0.5, rr = (cityR.get(c.id) || 0.4) + 0.45 + Math.min(1.2, Math.sqrt(c.pop) / 140);
+    const sieged = G.tick - (c.besieged || -99) < 3, k = Math.min(1.3, 0.45 + Math.log10(Math.max(10, c.pop)) * 0.2);
+    tmpM.compose(tmpV.set(cx, hAt(cx, cy) + 0.08, cy), tmpQ.identity(), tmpS.set(rr, 1, rr)); nightLights.setMatrixAt(n, tmpM);
+    nightLights.setColorAt(n, sieged ? tmpC.setRGB(1.3 * k, 0.28 * k, 0.12 * k) : tmpC.setRGB(1.0 * k, 0.68 * k, 0.32 * k)); n++;
+  }
+  nightLights.count = n; nightLights.instanceMatrix.needsUpdate = true; nightLights.instanceColor.needsUpdate = true;
 }
 // ---------- lands beyond the edge ----------
 // The playable world no longer floats alone in an empty sea: islands and far coasts lie all round it, out of
@@ -1849,17 +1923,17 @@ function buildFarLands() {
       void main(){ vUv = uv; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); vW = position; gl_Position = projectionMatrix * mvPosition;
       #include <fog_vertex>
       }`,
-    fragmentShader: `varying vec2 vUv; varying vec3 vW;
+    fragmentShader: `varying vec2 vUv; varying vec3 vW; uniform vec3 uDim;
       #include <fog_pars_fragment>
       float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float nn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(hh(i), hh(i+vec2(1,0)), f.x), mix(hh(i+vec2(0,1)), hh(i+vec2(1,1)), f.x), f.y); }
       void main(){ float d = length(vUv - 0.5) * 2.0 + (nn(vW.xz * 0.12) - 0.5) * 0.22 + (nn(vW.xz * 0.4) - 0.5) * 0.08; float a = smoothstep(1.0, 0.5, d) * 0.55;
-        gl_FragColor = vec4(mix(vec3(0.05, 0.34, 0.5), vec3(0.2, 0.62, 0.66), smoothstep(0.9, 0.4, d)), a);
+        gl_FragColor = vec4(mix(vec3(0.05, 0.34, 0.5), vec3(0.2, 0.62, 0.66), smoothstep(0.9, 0.4, d))*uDim, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
       }` }));
-  halo.renderOrder = 3; farLands.add(halo);
+  halo.material.uniforms.uDim = { value: new THREE.Color(1, 1, 1) }; halo.renderOrder = 3; farLands.add(halo); farLands.userData.halo = halo;
 }
 function setupWorld() {
   for (const o of [terrain, water, ...(trees || [])]) if (o) { scene.remove(o); o.geometry.dispose(); }
@@ -1906,10 +1980,10 @@ function frame3d(dt) {
   if (R._ovJob || (R.ovDirty && now - (R.ovT || 0) > (R._busy ? 1500 : UI.speed >= 3 ? 650 : 300))) { try { T('gameOverlay', () => buildOverlay(R._busy || UI.speed >= 3 ? 4 : 8)); } catch (e) { console.warn(e); } }
   if (now - lastTerrT > 250) { lastTerrT = now; T('territory', () => drawTerritory()); if (G3._polMs != null) { const q = P.pol || (P.pol = { n: 0, sum: 0, max: 0, over8: 0, boxes: 0 }); q.n++; q.sum += G3._polMs; q.max = Math.max(q.max, G3._polMs); q.boxes = Math.max(q.boxes, G3._polBoxes); if (G3._polMs > 8) q.over8++; G3._polMs = null; } }
   if (treeDirty && now - lastTreeT > 3000) { lastTreeT = now; T('trees', buildTrees); }
-  if (now - lastCityT > 900) { const force = lastCityT < 0; lastCityT = now; const rebuilt = T('cities', () => updateCities(force)); T('walls', () => updateNationalWalls()); if (rebuilt || fortKey() !== _fortKey) T('forts', updateForts); if ((rebuilt || ((G.month / 3) | 0) !== _fieldMonth) && (force || now - _fieldT > 2500)) { _fieldMonth = (G.month / 3) | 0; _fieldT = now; T('fields', updateFields); } }
+  if (now - lastCityT > 900) { const force = lastCityT < 0; lastCityT = now; const rebuilt = T('cities', () => updateCities(force)); if (DN.nt > 0 || DN.fixed != null || !nightLights) updateNightLights(); T('walls', () => updateNationalWalls()); if (rebuilt || fortKey() !== _fortKey) T('forts', updateForts); if ((rebuilt || ((G.month / 3) | 0) !== _fieldMonth) && (force || now - _fieldT > 2500)) { _fieldMonth = (G.month / 3) | 0; _fieldT = now; T('fields', updateFields); } }
   T('units', updateUnits); T('selection', updateSelection);
   waterMat.uniforms.uTime.value = R.time;
-  cineFrame(dt); if (G3._spin) G3._spin(dt); warFrame();
+  cineFrame(dt); if (G3._spin) G3._spin(dt); warFrame(); dayNight();
   syncCamera();
   updateClouds(dt, G3.zoomT || 0); updateGrass();
   fields.visible = worksM.visible = derricks.visible = (G3.zoomT || 0) > 0.2;

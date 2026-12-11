@@ -46862,6 +46862,8 @@ void main() {
   var uField = { value: null };
   var uMapSize = { value: new Vector2(1, 1) };
   var uLine = { value: 1 };
+  var uDim = { value: new Color(1, 1, 1) };
+  var uGlint = { value: new Color(1, 1, 1) };
   var tmpV = new Vector3();
   var tmpM = new Matrix4();
   var tmpQ = new Quaternion();
@@ -47724,7 +47726,9 @@ void main() {
         uSize: { value: new Vector2(Wt, Ht) },
         uSun: { value: new Vector3(0.5, 0.7, 0.3) },
         uSkyTop: { value: new Color(5205388) },
-        uSkyHor: { value: new Color(11845832) }
+        uSkyHor: { value: new Color(11845832) },
+        uDim,
+        uGlint
       }]),
       vertexShader: `varying vec3 vW;
       #include <fog_pars_vertex>
@@ -47732,7 +47736,7 @@ void main() {
       #include <fog_vertex>
       }`,
       fragmentShader: `precision highp float;
-      uniform float uTime; uniform sampler2D uDepth; uniform vec2 uSize; uniform vec3 uSun; uniform vec3 uSkyTop; uniform vec3 uSkyHor; varying vec3 vW;
+      uniform float uTime; uniform sampler2D uDepth; uniform vec2 uSize; uniform vec3 uSun; uniform vec3 uSkyTop; uniform vec3 uSkyHor; uniform vec3 uDim; uniform vec3 uGlint; varying vec3 vW;
       #include <fog_pars_fragment>
       float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
@@ -47780,8 +47784,9 @@ void main() {
         body += vec3(0.75,0.95,0.9)*caus;
         vec3 r = reflect(-V, n);
         vec3 col = mix(body, skyCol(r)*0.8, fres*0.5);
+        col *= uDim;
         vec3 L = normalize(uSun); float sd = max(dot(r, L), 0.0);
-        col += vec3(1.0,0.95,0.82) * (pow(sd, 350.0)*5.0 + pow(sd, 40.0)*0.25);
+        col += vec3(1.0,0.95,0.82) * uGlint * (pow(sd, 350.0)*5.0 + pow(sd, 40.0)*0.25);
         // surf: bands of foam rolling in towards the shore, and a white edge on the sand
         float shore = 1.0 - smoothstep(0.0, 0.11, depth);
         float bands = 0.5 + 0.5*sin(depth*95.0 - uTime*2.2 + n2(vW.xz*1.5)*4.0);
@@ -47790,7 +47795,7 @@ void main() {
         // white caps on the open sea, close up
         float cap = smoothstep(0.82, 1.0, n2(vW.xz*1.2 + uTime*0.15)) * smoothstep(0.4, 0.9, depth) * smoothstep(0.35, 0.6, length(sl)) * (1.0 - smoothstep(20.0, 60.0, camD));
         foam = max(foam*inside, cap*0.6);
-        col = mix(col, vec3(0.82,0.86,0.86), foam*0.85);
+        col = mix(col, vec3(0.82,0.86,0.86)*uDim, foam*0.85);
         float a = mix(0.8, 0.97, smoothstep(0.0, 0.25, depth));
         gl_FragColor = vec4(col, max(mix(a, 1.0, smoothstep(-6.0, 0.0, dout)), foam));
         #include <tonemapping_fragment>
@@ -47808,11 +47813,11 @@ void main() {
       side: BackSide,
       depthWrite: false,
       fog: false,
-      uniforms: { uTop: { value: new Color(5205388) }, uHor: { value: new Color(11845832) }, uSun: { value: new Vector3(0.5, 0.7, 0.3) } },
+      uniforms: { uTop: { value: new Color(5205388) }, uHor: { value: new Color(11845832) }, uSun: { value: new Vector3(0.5, 0.7, 0.3) }, uGlint },
       vertexShader: "varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }",
-      fragmentShader: `uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSun; varying vec3 vD;
+      fragmentShader: `uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSun; uniform vec3 uGlint; varying vec3 vD;
       void main(){ float h = clamp(vD.y,0.0,1.0); vec3 c = mix(uHor, uTop, pow(h,0.55)); float s = max(dot(normalize(vD), normalize(uSun)),0.0);
-        c += vec3(1.0,0.9,0.7)*(pow(s,600.0)*2.0 + pow(s,12.0)*0.18); gl_FragColor = vec4(c,1.0);
+        c += vec3(1.0,0.9,0.7)*uGlint*(pow(s,600.0)*2.0 + pow(s,12.0)*0.18); gl_FragColor = vec4(c,1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -48672,18 +48677,18 @@ void main() {
       transparent: true,
       depthWrite: false,
       fog: false,
-      uniforms: { uTex: { value: puffTexture() }, uWind: { value: 0 }, uSpan: { value: Wt * 1.3 }, uX0: { value: -Wt * 0.15 }, uOp: { value: 0.6 }, uWar: { value: 0 }, uMap: { value: new Vector2(Wt, Ht) }, uSun: { value: new Vector3(0.6, 0.62, 0.38) } },
+      uniforms: { uTex: { value: puffTexture() }, uWind: { value: 0 }, uSpan: { value: Wt * 1.3 }, uX0: { value: -Wt * 0.15 }, uOp: { value: 0.6 }, uWar: { value: 0 }, uDim, uMap: { value: new Vector2(Wt, Ht) }, uSun: { value: new Vector3(0.6, 0.62, 0.38) } },
       vertexShader: `attribute vec3 aPos; attribute float aSize; attribute float aShade; uniform float uWind; uniform float uSpan; uniform float uX0; uniform float uWar; uniform vec2 uMap; varying vec2 vUv; varying float vSh; varying float vEdge;
       void main(){ vec3 c = aPos; c.x = uX0 + mod(c.x - uX0 + uWind, uSpan);
         vec4 mv = viewMatrix*vec4(c, 1.0); float a = aSize*7.3; float ca = cos(a), sa = sin(a);
         vec2 q = vec2(position.x*ca - position.y*sa, position.x*sa + position.y*ca);
         mv.xy += q*aSize*2.2; vUv = uv;
         float ed = min(min(c.x, uMap.x - c.x), min(c.z, uMap.y - c.z)); vEdge = mix(1.0, smoothstep(0.0, 6.0, ed), uWar); vSh = aShade; gl_Position = projectionMatrix*mv; }`,
-      fragmentShader: `uniform sampler2D uTex; uniform float uOp; varying vec2 vUv; varying float vSh; varying float vEdge;
+      fragmentShader: `uniform sampler2D uTex; uniform float uOp; uniform vec3 uDim; varying vec2 vUv; varying float vSh; varying float vEdge;
       void main(){ float a = texture2D(uTex, vUv).a; if (a < 0.01) discard;
         float lit = clamp(vSh*0.7 + vUv.y*0.5, 0.0, 1.0);
         vec3 c = mix(vec3(0.5, 0.54, 0.6), vec3(1.0, 0.97, 0.92), lit);
-        gl_FragColor = vec4(c, a*uOp*vEdge);
+        gl_FragColor = vec4(c*uDim*uDim, a*uOp*vEdge);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -48790,9 +48795,9 @@ void main() {
         vec4 mvPosition = viewMatrix*vec4(pos, 1.0); gl_Position = projectionMatrix*mvPosition;
         #include <fog_vertex>
       }`,
-      fragmentShader: `varying vec3 vCol; varying float vTip;
+      fragmentShader: `varying vec3 vCol; varying float vTip; uniform vec3 uDim;
       #include <fog_pars_fragment>
-      void main(){ vec3 c = vCol*mix(0.45, 1.3, vTip) + vec3(0.02, 0.03, 0.0)*vTip; gl_FragColor = vec4(c, 1.0);
+      void main(){ vec3 c = (vCol*mix(0.45, 1.3, vTip) + vec3(0.02, 0.03, 0.0)*vTip)*uDim*(0.55 + 0.45*uDim); gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -48800,6 +48805,7 @@ void main() {
     });
     mat.uniforms.uGround = { value: groundTex };
     mat.uniforms.uMask = { value: grassMaskTex };
+    mat.uniforms.uDim = { value: new Color(1, 1, 1) };
     grass = new Mesh(geo, mat);
     grass.frustumCulled = false;
     grass.visible = false;
@@ -50033,7 +50039,8 @@ void main() {
     scene.fog.near = dist * (G3.war ? 3 : 1.4);
     scene.fog.far = dist * (G3.war ? 12 : 5.5) + (G3.war ? 400 : 60);
     const sd = Math.max(40, dist * 1.3);
-    sun.position.set(tx + 0.6 * sd, ty + 0.62 * sd, tz + 0.38 * sd);
+    const el = DN.el;
+    sun.position.set(tx + 0.6 * sd, ty + el * sd, tz + 0.38 * sd);
     sun.target.position.set(tx, ty, tz);
     sun.target.updateMatrixWorld();
     const sc = sun.shadow.camera, half = Math.min(140, dist * 1.1 + 6);
@@ -50177,7 +50184,7 @@ void main() {
     const cp = document.createElement("div");
     cp.id = "compass3d";
     cp.title = "Turn the map: right-drag, or , and . keys. Click the needle to face north again.";
-    cp.innerHTML = '<button data-r="1">\u27F2</button><b><i></i></b><button data-r="-1">\u27F3</button><button data-war title="War room: the world on a war table (G)">\u{1F3F0}</button><button data-home title="Find my nation: fly to your capital (Home key)">\u2605</button><button data-gfx title="Graphics: Auto adjusts to your computer; Low suits computers without a graphics card; High keeps every effect; Ultra is for strong graphics cards" style="font-size:12px">Auto</button>';
+    cp.innerHTML = '<button data-r="1">\u27F2</button><b><i></i></b><button data-r="-1">\u27F3</button><button data-war title="War room: the world on a war table (G)">\u{1F3F0}</button><button data-dn title="Day and night: towns light up after dark. Click to keep it always day, or to turn the cycle back on.">\u263E</button><button data-home title="Find my nation: fly to your capital (Home key)">\u2605</button><button data-gfx title="Graphics: Auto adjusts to your computer; Low suits computers without a graphics card; High keeps every effect; Ultra is for strong graphics cards" style="font-size:12px">Auto</button>';
     cp.style.cssText = "position:fixed;left:calc((100vw - var(--sideW, 350px)) / 2);transform:translateX(-50%);bottom:86px;display:flex;align-items:center;gap:6px;z-index:5;background:rgba(14,16,20,.72);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:3px 6px;user-select:none;z-index:10";
     document.body.appendChild(cp);
     const st = document.createElement("style");
@@ -50185,6 +50192,14 @@ void main() {
     document.head.appendChild(st);
     let spin = 0;
     cp.querySelector("[data-war]").onclick = () => setWarRoom(!G3.war);
+    cp.querySelector("[data-dn]").onclick = () => {
+      G3.dayNight(!DN.on);
+      try {
+        toast(DN.on ? "\u263E Day and night: on. Towns light up after dark." : "\u2600 Always day.");
+      } catch (_) {
+      }
+    };
+    G3.dayNight(DN.on);
     const goHome = () => {
       const civ = G.patron >= 0 ? G.civs[G.patron] : null;
       const cap = civ && civ.alive ? cityMap.get(civ.capital) || G.cities.find((c) => c.civ === civ.id) : null;
@@ -50282,6 +50297,141 @@ void main() {
       }
     });
   }
+  var DN = { el: 0.62, nt: 0, du: 0, on: true, t0: 0.08, fixed: null };
+  try {
+    DN.on = localStorage.getItem("genesis.daynight") !== "0";
+  } catch (_) {
+  }
+  var DN_DAY = { sun: 16770756, si: 2.15, sky: 11781076, gnd: 4865836, hi: 1.05, fog: 11845832, top: 5205388, hor: 11845832, dim: [1, 1, 1], gl: [1, 1, 1] };
+  var DN_DUSK = { sun: 16751189, si: 1.7, sky: 13146754, gnd: 4862502, hi: 0.85, fog: 13146232, top: 4609406, hor: 14918259, dim: [0.86, 0.74, 0.68], gl: [1.2, 0.75, 0.45] };
+  var DN_NIGHT = { sun: 10335462, si: 0.55, sky: 4214906, gnd: 1184796, hi: 0.42, fog: 1910071, top: 528415, hor: 2240585, dim: [0.3, 0.36, 0.52], gl: [0.7, 0.82, 1.05] };
+  var _c1 = new Color();
+  var _c2 = new Color();
+  var _c3 = new Color();
+  function dnPhase(t) {
+    if (t < 0.66) return [0, 0];
+    if (t < 0.74) {
+      const q = (t - 0.66) / 0.08;
+      return [smooth(0.35, 1, q), Math.sin(Math.PI * q)];
+    }
+    if (t < 0.9) return [1, 0];
+    if (t < 0.98) {
+      const q = (t - 0.9) / 0.08;
+      return [1 - smooth(0, 0.65, q), Math.sin(Math.PI * q) * 0.8];
+    }
+    return [0, 0];
+  }
+  function dnMix(k, du, nt) {
+    const a = DN_DAY[k], b = DN_DUSK[k], c = DN_NIGHT[k];
+    if (typeof a === "number" && k !== "si" && k !== "hi") {
+      _c1.set(a).lerp(_c2.set(b), du).lerp(_c3.set(c), nt);
+      return _c1;
+    }
+    if (Array.isArray(a)) return a.map((v, i) => (v + (b[i] - v) * du) * (1 - nt) + c[i] * nt);
+    return (a + (b - a) * du) * (1 - nt) + c * nt;
+  }
+  function dnPush() {
+    for (const m of [waterMat, sky && sky.material, clouds && clouds.material, grass && grass.material, farLands && farLands.userData.halo && farLands.userData.halo.material]) {
+      if (!m || !m.uniforms) continue;
+      if (m.uniforms.uDim && m.uniforms.uDim !== uDim) m.uniforms.uDim.value.copy(uDim.value);
+      if (m.uniforms.uGlint && m.uniforms.uGlint !== uGlint) m.uniforms.uGlint.value.copy(uGlint.value);
+    }
+  }
+  function dayNight() {
+    if (G3.war) {
+      uDim.value.setRGB(1, 1, 1);
+      uGlint.value.setRGB(1, 1, 1);
+      DN.el = 0.62;
+      dnPush();
+      if (nightLights) nightLights.visible = false;
+      return;
+    }
+    const t = DN.fixed != null ? DN.fixed : ((R.time || 0) / 420 + DN.t0) % 1;
+    let [nt, du] = DN.on || DN.fixed != null ? dnPhase(t) : [0, 0];
+    DN.nt = nt;
+    DN.du = du;
+    DN.el = 0.62 - du * 0.38;
+    sun.color.copy(dnMix("sun", du, nt));
+    sun.intensity = dnMix("si", du, nt);
+    hemi.color.copy(dnMix("sky", du, nt));
+    hemi.groundColor.copy(dnMix("gnd", du, nt));
+    hemi.intensity = dnMix("hi", du, nt);
+    scene.fog.color.copy(dnMix("fog", du, nt));
+    sky.material.uniforms.uTop.value.copy(dnMix("top", du, nt));
+    sky.material.uniforms.uHor.value.copy(dnMix("hor", du, nt));
+    waterMat.uniforms.uSkyTop.value.copy(dnMix("top", du, nt));
+    waterMat.uniforms.uSkyHor.value.copy(dnMix("hor", du, nt));
+    const d = dnMix("dim", du, nt), g = dnMix("gl", du, nt);
+    uDim.value.setRGB(d[0], d[1], d[2]);
+    uGlint.value.setRGB(g[0], g[1], g[2]);
+    dnPush();
+    if (nightLights) {
+      nightLights.visible = nt > 0.02;
+      nightLights.material.uniforms.uNight.value = nt;
+      nightLights.material.uniforms.uTime.value = R.time || 0;
+      nightLights.material.uniforms.uFar.value = 1 - smooth(0, 0.6, G3.zoomT || 0);
+    }
+  }
+  G3.dayNight = (on) => {
+    DN.on = !!on;
+    try {
+      localStorage.setItem("genesis.daynight", on ? "1" : "0");
+    } catch (_) {
+    }
+    const b = document.querySelector("#compass3d [data-dn]");
+    if (b) {
+      b.textContent = on ? "\u263E" : "\u2600";
+      b.classList.toggle("on", !!on);
+    }
+  };
+  G3.timeOfDay = (t) => {
+    DN.fixed = t == null ? null : t;
+  };
+  G3._dn = { DN, uDim, uGlint, get water() {
+    return water;
+  }, get clouds() {
+    return clouds;
+  } };
+  var nightLights = null;
+  function updateNightLights() {
+    if (!nightLights) {
+      const geo = new PlaneGeometry(2, 2);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: AdditiveBlending,
+        uniforms: { uNight: { value: 0 }, uTime: { value: 0 }, uFar: { value: 0 } },
+        vertexShader: `uniform float uFar; varying vec2 vUv; varying vec3 vC; varying vec3 vP;
+        void main(){ vUv = uv * 2.0 - 1.0; vC = instanceColor * (1.0 + uFar * 0.8); vec4 w = modelMatrix * instanceMatrix * vec4(position * (1.0 + uFar * 1.6), 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+        fragmentShader: `uniform float uNight; uniform float uTime; varying vec2 vUv; varying vec3 vC; varying vec3 vP;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+        void main(){ float r = length(vUv); if (r > 1.0) discard;
+          float pool = pow(1.0 - r, 2.2) * 0.55;
+          vec2 g = floor(vP.xz * 9.0); float win = step(0.86, h(g)) * (0.6 + 0.4 * sin(uTime * (1.0 + h(g + 3.0) * 2.0) + h(g) * 40.0)) * smoothstep(0.85, 0.3, r);
+          gl_FragColor = vec4(vC * (pool + win * 0.9) * uNight, 1.0); }`
+      });
+      nightLights = new InstancedMesh(geo, mat, 4e3);
+      nightLights.instanceColor = new InstancedBufferAttribute(new Float32Array(4e3 * 3), 3);
+      nightLights.frustumCulled = false;
+      nightLights.renderOrder = 4;
+      nightLights.count = 0;
+      scene.add(nightLights);
+    }
+    let n = 0;
+    for (const c of G.cities || []) {
+      if (n >= 4e3) break;
+      const cx = c.x + 0.5, cy = c.y + 0.5, rr = (cityR.get(c.id) || 0.4) + 0.45 + Math.min(1.2, Math.sqrt(c.pop) / 140);
+      const sieged = G.tick - (c.besieged || -99) < 3, k = Math.min(1.3, 0.45 + Math.log10(Math.max(10, c.pop)) * 0.2);
+      tmpM.compose(tmpV.set(cx, hAt(cx, cy) + 0.08, cy), tmpQ.identity(), tmpS.set(rr, 1, rr));
+      nightLights.setMatrixAt(n, tmpM);
+      nightLights.setColorAt(n, sieged ? tmpC.setRGB(1.3 * k, 0.28 * k, 0.12 * k) : tmpC.setRGB(1 * k, 0.68 * k, 0.32 * k));
+      n++;
+    }
+    nightLights.count = n;
+    nightLights.instanceMatrix.needsUpdate = true;
+    nightLights.instanceColor.needsUpdate = true;
+  }
   var farLands = null;
   function buildFarLands() {
     if (farLands) {
@@ -50364,19 +50514,21 @@ void main() {
       void main(){ vUv = uv; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); vW = position; gl_Position = projectionMatrix * mvPosition;
       #include <fog_vertex>
       }`,
-      fragmentShader: `varying vec2 vUv; varying vec3 vW;
+      fragmentShader: `varying vec2 vUv; varying vec3 vW; uniform vec3 uDim;
       #include <fog_pars_fragment>
       float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float nn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(hh(i), hh(i+vec2(1,0)), f.x), mix(hh(i+vec2(0,1)), hh(i+vec2(1,1)), f.x), f.y); }
       void main(){ float d = length(vUv - 0.5) * 2.0 + (nn(vW.xz * 0.12) - 0.5) * 0.22 + (nn(vW.xz * 0.4) - 0.5) * 0.08; float a = smoothstep(1.0, 0.5, d) * 0.55;
-        gl_FragColor = vec4(mix(vec3(0.05, 0.34, 0.5), vec3(0.2, 0.62, 0.66), smoothstep(0.9, 0.4, d)), a);
+        gl_FragColor = vec4(mix(vec3(0.05, 0.34, 0.5), vec3(0.2, 0.62, 0.66), smoothstep(0.9, 0.4, d))*uDim, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`
     }));
+    halo.material.uniforms.uDim = { value: new Color(1, 1, 1) };
     halo.renderOrder = 3;
     farLands.add(halo);
+    farLands.userData.halo = halo;
   }
   function setupWorld() {
     for (const o of [terrain, water, ...trees || []]) if (o) {
@@ -50544,6 +50696,7 @@ void main() {
       const force = lastCityT < 0;
       lastCityT = now;
       const rebuilt = T("cities", () => updateCities(force));
+      if (DN.nt > 0 || DN.fixed != null || !nightLights) updateNightLights();
       T("walls", () => updateNationalWalls());
       if (rebuilt || fortKey() !== _fortKey) T("forts", updateForts);
       if ((rebuilt || (G.month / 3 | 0) !== _fieldMonth) && (force || now - _fieldT > 2500)) {
@@ -50558,6 +50711,7 @@ void main() {
     cineFrame(dt);
     if (G3._spin) G3._spin(dt);
     warFrame();
+    dayNight();
     syncCamera();
     updateClouds(dt, G3.zoomT || 0);
     updateGrass();
