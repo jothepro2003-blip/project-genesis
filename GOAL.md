@@ -18,6 +18,15 @@ It started as a single web page. It now has a real 3D view as well.
   - every map mode works again; smooth borders with red war fronts;
   - wagons, walkers and boats for caravans, settlers and migrants, sized to stay visible at any zoom;
   - national walls and forts in 3D.
+- 3D round 3 (11 December 2026), done:
+  - smoother play: border and nation colours redraw only where they change, about once a second; towns and fields catch up every few seconds; automatic quality drops resolution, then shadow detail, on slow computers;
+  - richer 3D terrain palette; the nation tint fades when zoomed in;
+  - fields keep their colour, seasons only nudge it;
+  - towns sit on levelled ground on hills;
+  - the sea fades into open ocean past the map edge (no hard box);
+  - caravans at true size, hidden when zoomed far out.
+- Ideas the owner liked but not built yet: towns on mountains and snowy peaks (needs a game-rule change, not just drawing).
+- Live website: https://jothepro2003-blip.github.io/project-genesis/ (GitHub Pages, from `main`). `genesis3d/build.sh` writes both `Genesis3D.html` and `index.html`.
 
 ## Where we're going
 The owner wants this to be **more than they ever hoped it could be**: it should look amazing and run smoothly, with the sky as the limit.

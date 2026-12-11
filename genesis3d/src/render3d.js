@@ -50,7 +50,24 @@ function buildHeights(box) {
     v = land ? Math.max(0.1, v) : Math.min(-0.12, v);
     Hs[i] = v;
   }
+  // towns sit on a gentle plateau that eases back into the hills, instead of sinking into the slope
+  if (!Fw || Fw.length !== W * H) Fw = new Float32Array(W * H);
+  for (let y = Math.max(0, y0 - 5); y < Math.min(H, y1 + 5); y++) for (let x = Math.max(0, x0 - 5); x < Math.min(W, x1 + 5); x++) Fw[y * W + x] = 0;
+  for (const c of G.cities || []) {
+    if (c.x < x0 - 5 || c.x > x1 + 5 || c.y < y0 - 5 || c.y > y1 + 5) continue;
+    const Rc = townRadius(c), Hc = Hs[c.y * W + c.x], r = Math.ceil(Rc + 1.6);
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      const x = c.x + dx, y = c.y + dy; if (x < 0 || y < 0 || x >= W || y >= H || x < x0 - 2 || x >= x1 + 2 || y < y0 - 2 || y >= y1 + 2) continue;
+      const i = y * W + x; if (!isLand(i)) continue;
+      const w = 1 - smooth(Rc * 0.75, Rc + 1.5, Math.hypot(dx, dy)); if (w <= 0) continue;
+      Hs[i] += (Math.max(0.12, Hc) - Hs[i]) * w; if (w > Fw[i]) Fw[i] = w;
+    }
+  }
 }
+let Fw = null;
+const townRadius = c => 1.35 * (0.12 + 0.14 * Math.sqrt(clamp(Math.round(Math.sqrt(c.pop) / 3.6), 3, 70))) + 0.35;
+function flatAt(x, y) { if (!Fw) return 0; const W = M.W, H = M.H, gx = clamp(x - 0.5, 0, W - 1), gy = clamp(y - 0.5, 0, H - 1), x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1), fx = gx - x0, fy = gy - y0;
+  return (Fw[y0 * W + x0] * (1 - fx) + Fw[y0 * W + x1] * fx) * (1 - fy) + (Fw[y1 * W + x0] * (1 - fx) + Fw[y1 * W + x1] * fx) * fy; }
 function hGrid(gx, gy) { // bilinear over tile centres; gx,gy in tile-centre space
   const W = M.W, H = M.H;
   if (gx < 0 || gy < 0 || gx > W - 1 || gy > H - 1) {
@@ -66,17 +83,37 @@ function detail(x, y, base) { // fine relief so slopes are not glassy
   const n = fbm(x * 0.9, y * 0.9) - 0.5;
   return n * (land ? 0.12 + Math.min(1, base / HMAX) * 0.9 : 0.15);
 }
-function hAt(x, y) { const b = hGrid(x - 0.5, y - 0.5); return b + detail(x, y, b); } // game coords (tile i spans [i, i+1))
+function hAt(x, y) { const b = hGrid(x - 0.5, y - 0.5); return b + detail(x, y, b) * (1 - flatAt(x, y) * 0.92); } // game coords (tile i spans [i, i+1))
 G3.hAt = hAt;
 
 // ---------- terrain ----------
 const ROCK = [0.32, 0.29, 0.26], SNOW = [0.92, 0.94, 0.98], SAND = [0.62, 0.55, 0.40], SEABED = [0.30, 0.36, 0.30], RIVER = [0.16, 0.36, 0.52];
+// The 3D ground has its own palette per land type, richer than the flat map's (whose colours carry 2D shading);
+// a quarter of the game's own tile colour is kept so scorched, blighted or changed ground still shows.
+const hexL = h => [lin(h >> 16), lin((h >> 8) & 255), lin(h & 255)];
+const PAL = [];
+function buildPalette() {
+  const P = {}; P[B.DEEP] = P[B.OCEAN] = 0x3c4a3a; P[B.SHALLOW] = 0xc9b47e; P[B.LAKE] = 0x6b7a4a; P[B.BEACH] = 0xecd89c;
+  P[B.GRASS] = 0x58a832; P[B.PLAINS] = 0x9dbb3e; P[B.FOREST] = 0x3c7f27; P[B.JUNGLE] = 0x2a8a2c; P[B.DESERT] = 0xe6c06e;
+  P[B.SAVANNA] = 0xc9b14c; P[B.TUNDRA] = 0x8fa27a; P[B.SNOW] = 0xf0f4fa; P[B.HILLS] = 0x7f9a46; P[B.MOUNTAIN] = 0x8c8174;
+  P[B.SWAMP] = 0x4f6e34; P[B.TAIGA] = 0x4a7a46; P[B.WASTE] = 0x7d6f5c;
+  for (let k = 0; k < 32; k++) PAL[k] = hexL(P[k] != null ? P[k] : 0x7a9a50);
+}
+function tileBase(i) {
+  let bi = M.biome[i]; if (bi === B.HILLS && M.cbiome) bi = M.cbiome[i];
+  const p = PAL[bi] || PAL[B.GRASS], v = 0.92 + hash2(i, 91) * 0.16;
+  let r = (p[0] * 0.75 + lin(tileR[i]) * 0.25) * v, g = (p[1] * 0.75 + lin(tileG[i]) * 0.25) * v, b = (p[2] * 0.75 + lin(tileB[i]) * 0.25) * v;
+  if (M.biome[i] === B.HILLS) { r *= 0.92; g *= 0.94; b *= 0.9; }
+  if (M.fertBase && M.fertBase[i] > 0) { const f = clamp(M.fert[i] / M.fertBase[i], 0, 1.3); if (f < 0.85) { const k = (0.85 - f) * 0.9; r += (0.42 - r) * k; g += (0.34 - g) * k; b += (0.2 - b) * k; } }
+  return [r, g, b];
+}
 function tileRGB(gx, gy) {
+  if (!PAL.length) buildPalette();
   const W = M.W, H = M.H; gx = clamp(gx, 0, W - 1); gy = clamp(gy, 0, H - 1);
   const x0 = Math.floor(gx), y0 = Math.floor(gy), x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1), fx = gx - x0, fy = gy - y0;
   const out = [0, 0, 0];
   const ws = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy], ids = [y0 * W + x0, y0 * W + x1, y1 * W + x0, y1 * W + x1];
-  for (let k = 0; k < 4; k++) { const i = ids[k]; let r = lin(tileR[i]), g = lin(tileG[i]), b = lin(tileB[i]); if (M.river[i] && isLand(i)) { r = r * 0.35 + RIVER[0] * 0.65; g = g * 0.35 + RIVER[1] * 0.65; b = b * 0.35 + RIVER[2] * 0.65; } out[0] += r * ws[k]; out[1] += g * ws[k]; out[2] += b * ws[k]; }
+  for (let k = 0; k < 4; k++) { const i = ids[k]; let [r, g, b] = tileBase(i); if (M.river[i] && isLand(i)) { r = r * 0.35 + RIVER[0] * 0.65; g = g * 0.35 + RIVER[1] * 0.65; b = b * 0.35 + RIVER[2] * 0.65; } out[0] += r * ws[k]; out[1] += g * ws[k]; out[2] += b * ws[k]; }
   return out;
 }
 function buildTerrain() {
@@ -137,7 +174,8 @@ function fillTerrain(x0, y0, x1, y1) {
       const snow = smooth(0.66, 0.8, h / HMAX + (n - 0.5) * 0.12) * (1 - smooth(0.35, 0.6, slope));
       r += (SNOW[0] - r) * snow; g += (SNOW[1] - g) * snow; b += (SNOW[2] - b) * snow;
       const beach = 1 - smooth(0.1, 0.32, h); r += (SAND[0] - r) * beach * 0.6; g += (SAND[1] - g) * beach * 0.6; b += (SAND[2] - b) * beach * 0.6;
-      const m = 0.88 + n * 0.24; r *= m; g *= m; b *= m;
+      const up = smooth(0.25, 0.6, h / HMAX) * 0.25; r += (r * 1.1 + 0.02 - r) * up; b *= 1 - up * 0.3; // higher ground a little drier and warmer
+      const m = 0.84 + n * 0.32; r *= m; g *= m; b *= m;
     } else { const d = smooth(0, 2.5, -h); r = SAND[0] + (SEABED[0] - SAND[0]) * d; g = SAND[1] + (SEABED[1] - SAND[1]) * d; b = SAND[2] + (SEABED[2] - SAND[2]) * d; }
     col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = b;
   }
@@ -160,11 +198,21 @@ function polLayers(force) {
   const W = Wt, H = Ht, S = TS, PW = W * S, PH = H * S;
   const own = new Int32Array(W * H);
   for (let i = 0; i < W * H; i++) own[i] = isLand(i) ? civColorOfTile(i) : -2;
-  const wk = (G.wars || []).map(w => w.att.join(',') + '/' + w.def.join(',')).join(';');
-  let bx0 = W, by0 = H, bx1 = -1, by1 = -1;
-  if (force || !_ownPrev || !_pix || wk !== _warKey) { bx0 = 0; by0 = 0; bx1 = W - 1; by1 = H - 1; }
-  else for (let i = 0; i < own.length; i++) if (own[i] !== _ownPrev[i]) { const x = i % W, y = (i / W) | 0; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
-  if (bx1 < 0) return false;
+  const pairs = new Set(); for (const w of G.wars || []) for (const a of w.att) for (const d of w.def) pairs.add(a < d ? a + ',' + d : d + ',' + a);
+  const wk = [...pairs].sort().join(';');
+  // which tiles changed owner (a war starting or ending redraws everything: front lines move)
+  let changed = null, recolour = null;
+  if (!(force || !_ownPrev || !_pix || _pix.length !== PW * PH)) {
+    changed = []; for (let i = 0; i < own.length; i++) if (own[i] !== _ownPrev[i]) changed.push(i);
+    if (wk !== _warKey) { // a war began or ended: only the borders of the nations involved change colour
+      const civs = new Set(), prev = new Set(_warKey ? _warKey.split(';') : []);
+      for (const k of pairs) if (!prev.has(k)) k.split(',').forEach(c => civs.add(+c));
+      for (const k of prev) if (!pairs.has(k)) k.split(',').forEach(c => civs.add(+c));
+      recolour = []; for (let i = 0; i < own.length; i++) if (civs.has(own[i])) { const x = i % W, y = (i / W) | 0; if (x > 0 && x < W - 1 && y > 0 && y < H - 1 && own[i - 1] === own[i] && own[i + 1] === own[i] && own[i - W] === own[i] && own[i + W] === own[i]) continue; recolour.push(i); }
+    }
+    if (!changed.length && !(recolour && recolour.length)) { _warKey = wk; return false; }
+    if (changed.length > own.length * 0.15) changed = null;
+  }
   _ownPrev = own; _warKey = wk;
   if (!_wtab) { _wtab = new Float32Array(S * S * 9); for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) for (let k = 0; k < 9; k++) { const dx = (sx + 0.5) / S - 0.5 - (k % 3 - 1), dy = (sy + 0.5) / S - 0.5 - (((k / 3) | 0) - 1); _wtab[(sy * S + sx) * 9 + k] = Math.exp(-(dx * dx + dy * dy) * 2.2); } }
   if (!_pix || _pix.length !== PW * PH) {
@@ -172,9 +220,31 @@ function polLayers(force) {
     _washCv = document.createElement('canvas'); _washCv.width = PW; _washCv.height = PH; _lineCv = document.createElement('canvas'); _lineCv.width = PW; _lineCv.height = PH;
     _washImg = _washCv.getContext('2d').createImageData(PW, PH); _lineImg = _lineCv.getContext('2d').createImageData(PW, PH);
   }
+  if (!changed) polRegion(own, 0, 0, W - 1, H - 1, null);
+  else { // only the tiles near a change: pixels depend on the owners 1 tile round, lines on those 2 tiles round
+    const pm = new Uint8Array(W * H), lm = new Uint8Array(W * H), pl = [], ll = [];
+    if (recolour) for (const i of recolour) { const x = i % W, y = (i / W) | 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (!lm[j]) { lm[j] = 1; ll.push(j); } } }
+    for (const i of changed) { const x = i % W, y = (i / W) | 0; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && !pm[j]) { pm[j] = 1; pl.push(j); } if (!lm[j]) { lm[j] = 1; ll.push(j); } } }
+    polRegion(own, 0, 0, W - 1, H - 1, { pl, ll });
+  }
+  _polDirty = [changed ? changed.length : -1]; if (!changed) G3._fulls = (G3._fulls || 0) + 1;
+  const cen = {}; for (let i = 0; i < W * H; i++) { const c = own[i]; if (c < 0) continue; const a = cen[c] || (cen[c] = [0, 0, 0]); a[0] += i % W; a[1] += (i / W) | 0; a[2]++; }
+  G3.nations = Object.keys(cen).map(k => ({ civ: +k, x: cen[k][0] / cen[k][2] + 0.5, y: cen[k][1] / cen[k][2] + 0.5, n: cen[k][2] }));
+  return true;
+}
+let _polDirty = null;
+function polRegion(own, bx0, by0, bx1, by1, lists) {
+  const W = Wt, H = Ht, S = TS, PW = W * S, PH = H * S;
   const pix = _pix, ids = new Int32Array(9), acc = new Float32Array(9);
   const tx0 = Math.max(0, bx0 - 1), ty0 = Math.max(0, by0 - 1), tx1 = Math.min(W - 1, bx1 + 1), ty1 = Math.min(H - 1, by1 + 1);
-  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
+  const _a = performance.now();
+  // same owner all round: the tile is filled whole (most land is deep inside one nation)
+  const same = (tx, ty, r) => { const id = own[ty * W + tx]; for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const nx = tx + dx, ny = ty + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; if (own[ny * W + nx] !== id) return false; } return true; };
+  const pixList = lists ? lists.pl : null; let li = 0;
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+    if (pixList) { if (li >= pixList.length) { ty = ty1 + 1; break; } const j = pixList[li++]; tx = j % W; ty = (j / W) | 0; }
+    if (same(tx, ty, 1)) { const id = own[ty * W + tx]; for (let sy = 0; sy < S; sy++) pix.fill(id, (ty * S + sy) * PW + tx * S, (ty * S + sy) * PW + tx * S + S); continue; }
+    for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
     let n = 0; const wb = (sy * S + sx) * 9;
     for (let k = 0; k < 9; k++) {
       const nx = tx + (k % 3) - 1, ny = ty + ((k / 3) | 0) - 1; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
@@ -183,50 +253,70 @@ function polLayers(force) {
     }
     let best = 0; for (let j = 1; j < n; j++) if (acc[j] > acc[best]) best = j;
     pix[(ty * S + sy) * PW + tx * S + sx] = ids[best];
-  }
+  } }
+  const _b = performance.now();
   const full = bx0 === 0 && by0 === 0 && bx1 === W - 1 && by1 === H - 1;
-  const px0 = full ? 0 : Math.max(0, (bx0 - 2) * S), py0 = full ? 0 : Math.max(0, (by0 - 2) * S), px1 = full ? PW - 1 : Math.min(PW - 1, (bx1 + 3) * S), py1 = full ? PH - 1 : Math.min(PH - 1, (by1 + 3) * S);
+  let px0 = full ? 0 : Math.max(0, (bx0 - 2) * S), py0 = full ? 0 : Math.max(0, (by0 - 2) * S), px1 = full ? PW - 1 : Math.min(PW - 1, (bx1 + 3) * S), py1 = full ? PH - 1 : Math.min(PH - 1, (by1 + 3) * S);
   const dw = _washImg.data, dl = _lineImg.data;
   const cols = G.civs.map(c0 => { const c = c0 && c0.color ? c0.color : [200, 200, 200]; const lum = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11, lift = lum < 110 ? (110 - lum) * 0.9 : 0; return [c, [Math.min(255, c[0] + lift), Math.min(255, c[1] + lift), Math.min(255, c[2] + lift)]]; });
   const warM = new Map(); const isWar = (a, b) => { const k = a < b ? a * 4096 + b : b * 4096 + a; let v = warM.get(k); if (v === undefined) { v = typeof atWar === 'function' && atWar(a, b) ? 1 : 0; warM.set(k, v); } return v; };
-  for (let y = py0; y <= py1; y++) for (let x = px0; x <= px1; x++) {
+  // tiles with the same owner two tiles all round have no border or coast line near them
+  const deep = new Uint8Array(W * H); // 0 unknown, 1 deep, 2 not
+  const isDeep = (tx, ty) => { const j = ty * W + tx; let v = deep[j]; if (!v) { v = own[j] >= 0 && same(tx, ty, 2) ? 1 : 2; deep[j] = v; } return v === 1; };
+  const lineList = lists ? lists.ll : null, nT = lineList ? lineList.length : 1;
+  let rx0 = PW, ry0 = PH, rx1 = -1, ry1 = -1;
+  for (let ti = 0; ti < nT; ti++) {
+  let qx0 = px0, qy0 = py0, qx1 = px1, qy1 = py1;
+  if (lineList) { const j = lineList[ti], tx = j % W, ty = (j / W) | 0; qx0 = tx * S; qy0 = ty * S; qx1 = qx0 + S - 1; qy1 = qy0 + S - 1; if (qx0 < rx0) rx0 = qx0; if (qy0 < ry0) ry0 = qy0; if (qx1 > rx1) rx1 = qx1; if (qy1 > ry1) ry1 = qy1; }
+  for (let y = qy0; y <= qy1; y++) for (let x = qx0; x <= qx1; x++) {
     const p = y * PW + x, id = pix[p], o = p * 4;
     dw[o + 3] = 0; dl[o + 3] = 0; if (id < 0) continue;
+    if (isDeep((x / S) | 0, (y / S) | 0)) { const c = (cols[id] || [0, [200, 200, 200]])[1]; dw[o] = c[0]; dw[o + 1] = c[1]; dw[o + 2] = c[2]; dw[o + 3] = 70; continue; }
     let edge = 9, coast = 9, other = -1;
     for (let r = 1; r <= 3 && edge === 9; r++) {
-      const nb = [x - r >= 0 ? pix[p - r] : id, x + r < PW ? pix[p + r] : id, y - r >= 0 ? pix[p - r * PW] : id, y + r < PH ? pix[p + r * PW] : id];
-      for (const v of nb) { if (v !== id && v !== -2) { edge = r; other = v; break; } }
-      if (edge === 9 && coast === 9 && nb.includes(-2)) coast = r;
+      const a = x - r >= 0 ? pix[p - r] : id, b = x + r < PW ? pix[p + r] : id, c = y - r >= 0 ? pix[p - r * PW] : id, d = y + r < PH ? pix[p + r * PW] : id;
+      if (a !== id && a !== -2) { edge = r; other = a; } else if (b !== id && b !== -2) { edge = r; other = b; } else if (c !== id && c !== -2) { edge = r; other = c; } else if (d !== id && d !== -2) { edge = r; other = d; }
+      if (edge === 9 && coast === 9 && (a === -2 || b === -2 || c === -2 || d === -2)) coast = r;
     }
     const [c0, c] = cols[id] || [[200, 200, 200], [200, 200, 200]];
-    dw[o] = c[0]; dw[o + 1] = c[1]; dw[o + 2] = c[2]; dw[o + 3] = 88;
+    dw[o] = c[0]; dw[o + 1] = c[1]; dw[o + 2] = c[2]; dw[o + 3] = 70;
     const war = other >= 0 && isWar(id, other);
     if (edge <= 1) { if (war) { dl[o] = 235; dl[o + 1] = 40; dl[o + 2] = 30; } else { dl[o] = Math.min(255, c[0] * 1.1 + 35); dl[o + 1] = Math.min(255, c[1] * 1.1 + 35); dl[o + 2] = Math.min(255, c[2] * 1.1 + 35); } dl[o + 3] = 250; }
     else if (edge === 2) { if (war) { dl[o] = 150; dl[o + 1] = 20; dl[o + 2] = 15; } else { dl[o] = c0[0] * 0.45; dl[o + 1] = c0[1] * 0.45; dl[o + 2] = c0[2] * 0.45; } dl[o + 3] = 200; }
     else if (edge === 3) { dl[o] = c[0]; dl[o + 1] = c[1]; dl[o + 2] = c[2]; dl[o + 3] = 120; }
     else if (coast <= 1) { dl[o] = c[0]; dl[o + 1] = c[1]; dl[o + 2] = c[2]; dl[o + 3] = 170; }
   }
-  _washCv.getContext('2d').putImageData(_washImg, 0, 0, px0, py0, px1 - px0 + 1, py1 - py0 + 1);
-  _lineCv.getContext('2d').putImageData(_lineImg, 0, 0, px0, py0, px1 - px0 + 1, py1 - py0 + 1);
-  const cen = {}; for (let i = 0; i < W * H; i++) { const c = own[i]; if (c < 0) continue; const a = cen[c] || (cen[c] = [0, 0, 0]); a[0] += i % W; a[1] += (i / W) | 0; a[2]++; }
-  G3.nations = Object.keys(cen).map(k => ({ civ: +k, x: cen[k][0] / cen[k][2] + 0.5, y: cen[k][1] / cen[k][2] + 0.5, n: cen[k][2] }));
-  return true;
+  }
+  const _c = performance.now();
+  if (lineList) { px0 = rx0; py0 = ry0; px1 = rx1; py1 = ry1; }
+  if (px1 >= px0) { _washCv.getContext('2d').putImageData(_washImg, 0, 0, px0, py0, px1 - px0 + 1, py1 - py0 + 1);
+  _lineCv.getContext('2d').putImageData(_lineImg, 0, 0, px0, py0, px1 - px0 + 1, py1 - py0 + 1); }
+  const q = G3.polT || (G3.polT = [0, 0, 0]); q[0] += _b - _a; q[1] += _c - _b; q[2] += performance.now() - _c;
 }
-let _ovKey = '', _selMask = null, _polVer = 0;
+let _ovKey = '', _ovUrgent = '', _lastCompose = 0, _selMask = null, _polVer = 0, _fillCv = null, _fillKey = '', _glowCv = null, _glowKey = '';
 function selCivId() { if (!R.sel) return -1; if (R.sel.type === 'civ') return R.sel.id; if (R.sel.type === 'city') { const c = cityMap.get(R.sel.id); return c ? c.civ : -1; } return -1; }
 function drawTerritory(force) {
   if (!terrCanvas) return;
-  if (polLayers(force)) _polVer++;
-  const sel = selCivId(), mode = R.mode, eco = mode === 'economy';
-  const key = _polVer + '|' + (mode !== 'political' && mode !== 'terrain' ? R.ovVer : 0) + '|' + sel + '|' + mode + '|' + (G.routes ? Math.floor(performance.now() / 4000) : 0);
-  if (!force && key === _ovKey) return; _ovKey = key;
+  const sel = selCivId(), mode = R.mode, eco = mode === 'economy', now = performance.now();
+  // what the player just did (map view, selection) shows at once; borders moving in the simulation are
+  // gathered up and shown about once a second (less often at top speed), so the map never stutters
+  const urgent = (mode !== 'political' && mode !== 'terrain' ? R.ovVer : 0) + '|' + sel + '|' + mode;
+  const due = now - _lastCompose > (UI.speed >= 3 ? 2000 : 1100);
+  if (!force && urgent === _ovUrgent && !due) return;
+  const _t0 = performance.now(); const _pl = polLayers(force); G3._polMs = performance.now() - _t0; G3._polBoxes = _pl && _polDirty ? _polDirty[0] : 0; if (_pl) _polVer++;
+  const key = _polVer + '|' + urgent + '|' + (G.routes ? Math.floor(now / 10000) : 0);
+  G3._polFull = (G3._polFull || 0) + (_polDirty && _polDirty.length === 1 && _polDirty[0][2] === Wt - 1 ? 1 : 0); if (!force && key === _ovKey) { _lastCompose = now; return; } _ovKey = key; _ovUrgent = urgent; _lastCompose = now;
   if (terrCanvas.width !== Wt * TS || terrCanvas.height !== Ht * TS) {
     terrCanvas.width = Wt * TS; terrCanvas.height = Ht * TS;
     terrTex.dispose(); terrTex = new THREE.CanvasTexture(terrCanvas); terrTex.flipY = false; terrTex.colorSpace = THREE.SRGBColorSpace; terrTex.anisotropy = 8; terrMat.map = terrTex; terrMat.needsUpdate = true;
   }
   const ctx = terrCtx, CW = terrCanvas.width, CH = terrCanvas.height, S = CW / Wt;
   ctx.clearRect(0, 0, CW, CH); ctx.globalAlpha = 1; ctx.filter = 'none';
-  if (mode !== 'political' && mode !== 'terrain' && R.ovFill) { ctx.imageSmoothingEnabled = true; ctx.filter = 'blur(' + (S * 0.35).toFixed(1) + 'px)'; ctx.drawImage(R.ovFill, 0, 0, CW, CH); ctx.filter = 'none'; }
+  if (mode !== 'political' && mode !== 'terrain' && R.ovFill) {
+    if (!_fillCv || _fillCv.width !== CW) { _fillCv = document.createElement('canvas'); _fillCv.width = CW; _fillCv.height = CH; _fillKey = ''; }
+    if (_fillKey !== R.ovVer + mode) { _fillKey = R.ovVer + mode; const fc = _fillCv.getContext('2d'); fc.clearRect(0, 0, CW, CH); fc.imageSmoothingEnabled = true; fc.filter = 'blur(' + (S * 0.35).toFixed(1) + 'px)'; fc.drawImage(R.ovFill, 0, 0, CW, CH); fc.filter = 'none'; }
+    ctx.drawImage(_fillCv, 0, 0);
+  }
   if (mode === 'political') ctx.drawImage(_washCv, 0, 0);
   ctx.drawImage(_lineCv, 0, 0);
   // trade routes as roads on the ground (bright in the Economy view)
@@ -245,18 +335,20 @@ function drawTerritory(force) {
   }
   // the selected nation: its land lit up, with a bright outline
   if (sel >= 0) {
-    if (!_selMask || _selMask.width !== Wt) { _selMask = document.createElement('canvas'); _selMask.width = Wt; _selMask.height = Ht; }
-    const mc = _selMask.getContext('2d'), img = mc.createImageData(Wt, Ht);
-    for (let i = 0; i < Wt * Ht; i++) { const o = M.owner[i]; if (o < 0 || isWater(i)) continue; const c = cityMap.get(o); if (c && c.civ === sel) { img.data[i * 4] = 255; img.data[i * 4 + 1] = 236; img.data[i * 4 + 2] = 170; img.data[i * 4 + 3] = 255; } }
-    mc.putImageData(img, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.globalAlpha = 0.85; ctx.filter = 'blur(' + (S * 0.6).toFixed(1) + 'px)'; ctx.globalCompositeOperation = 'source-over';
-    // glow ring: blurred mask minus the inside
-    const tmp = document.createElement('canvas'); tmp.width = CW; tmp.height = CH; const tc = tmp.getContext('2d');
-    tc.imageSmoothingEnabled = true; tc.filter = 'blur(' + (S * 0.5).toFixed(1) + 'px)'; tc.drawImage(_selMask, 0, 0, CW, CH); tc.filter = 'none';
-    tc.globalCompositeOperation = 'destination-out'; tc.filter = 'blur(' + (S * 0.15).toFixed(1) + 'px)'; tc.globalAlpha = 0.9; tc.drawImage(_selMask, 0, 0, CW, CH); tc.filter = 'none';
-    ctx.filter = 'none'; ctx.globalAlpha = 1; ctx.drawImage(tmp, 0, 0); ctx.drawImage(tmp, 0, 0);
-    ctx.globalAlpha = 0.16; ctx.filter = 'blur(' + (S * 0.3).toFixed(1) + 'px)'; ctx.drawImage(_selMask, 0, 0, CW, CH); ctx.filter = 'none'; ctx.globalAlpha = 1;
+    if (!_glowCv || _glowCv.width !== CW) { _glowCv = document.createElement('canvas'); _glowCv.width = CW; _glowCv.height = CH; _glowKey = ''; }
+    const gk = sel + '|' + Math.floor(_polVer / 4); // the glow follows border changes, a little behind
+    if (gk !== _glowKey) { _glowKey = gk;
+      if (!_selMask || _selMask.width !== Wt) { _selMask = document.createElement('canvas'); _selMask.width = Wt; _selMask.height = Ht; }
+      const mc = _selMask.getContext('2d'), img = mc.createImageData(Wt, Ht);
+      for (let i = 0; i < Wt * Ht; i++) { const o = M.owner[i]; if (o < 0 || isWater(i)) continue; const c = cityMap.get(o); if (c && c.civ === sel) { img.data[i * 4] = 255; img.data[i * 4 + 1] = 236; img.data[i * 4 + 2] = 170; img.data[i * 4 + 3] = 255; } }
+      mc.putImageData(img, 0, 0);
+      const gc = _glowCv.getContext('2d'); gc.globalCompositeOperation = 'source-over'; gc.clearRect(0, 0, CW, CH); gc.imageSmoothingEnabled = true;
+      // glow ring: blurred mask minus the inside, drawn twice, then a light fill
+      gc.filter = 'blur(' + (S * 0.5).toFixed(1) + 'px)'; gc.globalAlpha = 1; gc.drawImage(_selMask, 0, 0, CW, CH); gc.drawImage(_selMask, 0, 0, CW, CH);
+      gc.globalCompositeOperation = 'destination-out'; gc.filter = 'blur(' + (S * 0.15).toFixed(1) + 'px)'; gc.globalAlpha = 0.9; gc.drawImage(_selMask, 0, 0, CW, CH);
+      gc.globalCompositeOperation = 'source-over'; gc.globalAlpha = 0.16; gc.filter = 'blur(' + (S * 0.3).toFixed(1) + 'px)'; gc.drawImage(_selMask, 0, 0, CW, CH); gc.filter = 'none'; gc.globalAlpha = 1;
+    }
+    ctx.drawImage(_glowCv, 0, 0);
   }
   terrTex.needsUpdate = true;
 }
@@ -309,8 +401,10 @@ function buildWater() {
       }
       vec3 skyCol(vec3 r){ float h = clamp(r.y,0.0,1.0); vec3 c = mix(uSkyHor, uSkyTop, pow(h,0.5)); float sd = max(dot(r, normalize(uSun)),0.0); return c + vec3(1.0,0.92,0.75)*pow(sd,8.0)*0.25; }
       void main(){
-        vec2 uv = vW.xz/uSize; float inside = step(0.0,uv.x)*step(uv.x,1.0)*step(0.0,uv.y)*step(uv.y,1.0);
-        float depth = mix(1.0, texture2D(uDepth, uv).r, inside);
+        // past the map's edge the sea deepens gradually into open ocean, so the world has no hard box
+        vec2 uv = vW.xz/uSize; float dout = max(max(-vW.x, vW.x - uSize.x), max(-vW.z, vW.z - uSize.y));
+        float inside = 1.0 - smoothstep(0.0, 14.0, dout);
+        float depth = mix(1.0, texture2D(uDepth, clamp(uv, 0.0, 1.0)).r, inside);
         float camD = length(cameraPosition - vW);
         vec2 sl = waveSlope(vW.xz, camD);
         // fine chop close up
@@ -343,7 +437,7 @@ function buildWater() {
         foam = max(foam*inside, cap*0.6);
         col = mix(col, vec3(0.94,0.97,1.0), foam);
         float a = mix(0.72, 0.97, smoothstep(0.0, 0.25, depth));
-        gl_FragColor = vec4(col, max(a, foam));
+        gl_FragColor = vec4(col, max(mix(a, 1.0, smoothstep(0.0, 4.0, dout)), foam));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -515,16 +609,25 @@ function buildCityMeshes() {
 // age styles
 const styleOf = era => era <= 1 ? 0 : era <= 4 ? 1 : era <= 6 ? 2 : 3;
 const WALL_MAT = [[0.42, 0.28, 0.15], [0.56, 0.53, 0.47], [0.52, 0.27, 0.18], [0.5, 0.51, 0.53]]; // stakes, stone, brick, concrete
-let _citySig = '';
+let _citySig = '', _cityPop = 0, _cityT = 0;
 function citySig() { // changes only when something drawn about a town changes
-  let h = G.cities.length * 7919 + (G.wallVer || 0) * 31 + (G.fortVer || 0) * 17;
-  for (const c of G.cities) { const civ = G.civs[c.civ]; h = (h * 31 + c.id * 3 + c.x * 5 + c.y * 7 + Math.round(Math.sqrt(c.pop) / 3.6) * 11 + (civ ? civ.era * 13 + (civ.capital === c.id ? 1 : 0) + (civ.color ? civ.color[0] : 0) : 0) + (typeof defTier === 'function' ? defTier(c) : 0) * 19 + (c.b.walls || 0) * 23 + c.civ * 29) | 0; }
-  if (M.wallHp) { let s = 0; for (let i = 0; i < M.N; i += 5) s += M.wallHp[i]; h = (h * 31 + s) | 0; }
-  for (const f of G.forts || []) h = (h * 31 + f.hp + f.civ * 7) | 0;
-  return h + '|' + G.month;
+  let h = G.cities.length * 7919;
+  let pop = 0;
+  for (const c of G.cities) { const civ = G.civs[c.civ]; pop = (pop * 31 + Math.round(Math.sqrt(c.pop) / 3.6)) | 0; h = (h * 31 + c.id * 3 + c.x * 5 + c.y * 7 + (civ ? civ.era * 13 + (civ.capital === c.id ? 1 : 0) + (civ.color ? civ.color[0] : 0) : 0) + (typeof defTier === 'function' ? defTier(c) : 0) * 19 + (c.b.walls || 0) * 23 + c.civ * 29) | 0; }
+  return [String(h), pop];
+}
+let _townKey = new Map();
+function townGround() { // where a town appeared, vanished or changed size, re-level the ground
+  const now = new Map(); for (const c of G.cities) now.set(c.y * M.W + c.x, Math.round(townRadius(c) * 4));
+  const box = b => { dirtyBox = dirtyBox ? [Math.min(dirtyBox[0], b[0]), Math.min(dirtyBox[1], b[1]), Math.max(dirtyBox[2], b[2]), Math.max(dirtyBox[3], b[3])] : b; };
+  for (const [t, v] of now) if (_townKey.get(t) !== v) { const x = t % M.W, y = (t / M.W) | 0; box([x - 4, y - 4, x + 5, y + 5]); }
+  for (const t of _townKey.keys()) if (!now.has(t)) { const x = t % M.W, y = (t / M.W) | 0; box([x - 4, y - 4, x + 5, y + 5]); }
+  _townKey = now;
 }
 function updateCities(force) {
-  const sig = citySig(); if (!force && sig === _citySig) return false; _citySig = sig;
+  // walls, ages, owners and seasons show at once; towns growing or shrinking are caught up every few seconds
+  const [sig, pop] = citySig(), now = performance.now(); townGround();
+  if (!force && (now - _cityT < 2000 || (sig === _citySig && (pop === _cityPop || now - _cityT < 4000)))) return false; _citySig = sig; _cityPop = pop; _cityT = now;
   const C = { h: 0, r: 0, g: 0, hu: 0, hr: 0, cp: 0, gl: 0, dm: 0, st: 0, k: 0, f: 0, w: 0, wt: 0, t: 0, tc: 0, p: 0, wd: 0 };
   const set = (m, key, x, y, z, sx, sy, sz, rot, c) => { const n = C[key]; if (n >= m.instanceMatrix.count) return; tmpM.compose(tmpV.set(x, y, z), tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot), tmpS.set(sx, sy, sz)); m.setMatrixAt(n, tmpM); m.setColorAt(n, tmpC.setRGB(c[0], c[1], c[2])); C[key] = n + 1; };
   const CS = 1.35;
@@ -615,7 +718,6 @@ function updateCities(force) {
   houses.count = C.h; roofs.count = C.r; gables.count = C.g; huts.count = C.hu; hutRoofs.count = C.hr; caps.count = C.cp; glass.count = C.gl; domes.count = C.dm; stacks.count = C.st;
   keeps.count = C.k; flags.count = C.f; wallsM.count = C.w; wallTops.count = C.wt; towersM.count = C.t; towerCaps.count = C.tc; plazas.count = C.p; for (let k = C.wd; k < wards.length; k++) wards[k].visible = false;
   for (const m of [houses, roofs, gables, huts, hutRoofs, caps, glass, domes, stacks, keeps, flags, wallsM, wallTops, towersM, towerCaps, plazas]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
-  updateNationalWalls(); updateForts();
   return true;
 }
 // national walls (sections between neighbouring wall tiles) and forts
@@ -648,7 +750,10 @@ function updateNationalWalls() {
   nwallM.count = nwallTop.count = nw; nTowers.count = nt;
   for (const m of [nwallM, nwallTop, nTowers]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 }
+let _fortKey = '', _fieldMonth = -1, _fieldT = 0;
+function fortKey() { let h = (G.fortVer || 0); for (const f of G.forts || []) h = (h * 31 + f.hp + f.civ * 7) | 0; return h; }
 function updateForts() {
+  _fortKey = fortKey();
   const put = (m, n, x, y, z, sx, sy, sz, rot, c) => { tmpM.compose(tmpV.set(x, y, z), tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot), tmpS.set(sx, sy, sz)); m.setMatrixAt(n, tmpM); m.setColorAt(n, tmpC.setRGB(c[0], c[1], c[2])); };
   let nf = 0, nk = keeps.count, nfl = flags.count;
   for (const f of G.forts || []) {
@@ -694,12 +799,12 @@ function buildFieldMeshes() {
   for (const m of [fields, worksM, derricks]) { m.count = 0; m.frustumCulled = false; scene.add(m); }
 }
 function seasonField(k, cold) {
-  const m = G.month || 0; // 0 = early spring
-  const v = 0.85 + hash2(k, 77) * 0.3; const pick = hash2(k, 13);
-  if (cold && (m >= 9 || m <= 0)) return [0.5 * v, 0.47 * v, 0.42 * v];
-  if (m <= 2) return pick < 0.5 ? [0.2 * v, 0.38 * v, 0.1 * v] : pick < 0.8 ? [0.32 * v, 0.46 * v, 0.14 * v] : [0.36 * v, 0.27 * v, 0.17 * v];
-  if (m <= 6) return pick < 0.55 ? [0.72 * v, 0.58 * v, 0.2 * v] : pick < 0.8 ? [0.3 * v, 0.44 * v, 0.12 * v] : [0.6 * v, 0.5 * v, 0.24 * v];
-  return pick < 0.5 ? [0.4 * v, 0.3 * v, 0.18 * v] : pick < 0.8 ? [0.55 * v, 0.44 * v, 0.2 * v] : [0.3 * v, 0.36 * v, 0.14 * v];
+  // each field keeps its own crop colour all year; the seasons only nudge it a little (greener in spring,
+  // warmer at harvest, duller and a touch frosted in a cold winter)
+  const v = 0.88 + hash2(k, 77) * 0.24, pick = hash2(k, 13), m = G.month || 0;
+  const base = pick < 0.4 ? [0.3, 0.42, 0.13] : pick < 0.65 ? [0.55, 0.47, 0.2] : pick < 0.85 ? [0.38, 0.45, 0.16] : [0.42, 0.32, 0.19];
+  const tint = m <= 2 ? [0.94, 1.06, 0.92] : m <= 5 ? [1, 1, 1] : m <= 8 ? [1.07, 0.98, 0.88] : cold ? [1.12, 1.12, 1.18] : [0.96, 0.94, 0.92];
+  return [base[0] * v * tint[0], base[1] * v * tint[1], base[2] * v * tint[2]];
 }
 const WORK_COL = { mine: [0.22, 0.2, 0.2], quarry: [0.7, 0.68, 0.62], lumber: [0.42, 0.28, 0.16], pasture: [0.62, 0.55, 0.4], plant: [0.12, 0.3, 0.12] };
 function updateFields() {
@@ -788,7 +893,7 @@ function glowMatSoft() { const m = new THREE.MeshStandardMaterial({ color: 0xfff
 const UH = new Map(); // unit id -> smoothed heading
 function updateUnits() {
   let ns = 0, nb = 0, nh = 0, nw = 0, nfk = 0; const a = R.alpha != null ? R.alpha : 1, zt = G3.zoomT || 0;
-  const big = clamp(48 / Math.max(1, R.cam.z), 1.2, 4.5); // about 20+ pixels long on screen at any zoom // travellers grow when the camera is far out
+  const big = clamp(26 / Math.max(1, R.cam.z), 1, 1.6), showFolk = R.cam.z >= 9; // true size; far out the roads go quiet // travellers grow when the camera is far out
   const set = (m, n, x, y, z, s, rot, c) => { tmpM.compose(tmpV.set(x, y, z), tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot), tmpS.set(s, s, s)); m.setMatrixAt(n, tmpM); m.setColorAt(n, tmpC.setRGB(c[0], c[1], c[2])); };
   const sp = typeof smoothPos === 'function';
   for (const u of G.units) {
@@ -815,6 +920,7 @@ function updateUnits() {
       continue;
     }
     // civilians
+    if (!showFolk) continue;
     if (sea) { if (nh < 2000) { const s = 0.55 * big; set(hulls, nh, px, 0.02 + bob, py, s, rot, [0.45, 0.32, 0.2]); set(sails, nh, px, 0.02 + bob, py, s, rot, u.type === 'caravan' ? col.map(v => v * 0.6 + 0.35) : [0.95, 0.93, 0.88]); nh++; } continue; }
     const gy = hAt(px, py), cosr = Math.cos(dir), sinr = Math.sin(dir), roll = Math.abs(Math.sin(R.time * 7 + u.id)) * 0.006;
     if (u.type === 'caravan' || u.type === 'settler') {
@@ -868,7 +974,7 @@ function syncCamera() {
   const dist = viewH / (cam.z * 2 * Math.tan(FOV * Math.PI / 360));
   const zoomT = smooth(Math.log(minZoom() + 0.01), Math.log(22), Math.log(cam.z));
   const tilt = clamp(0.32 + zoomT * 0.55 + tiltAdj, 0.05, 1.22); // angle from straight down
-  uWash.value = 1 - zoomT * 0.65; G3.zoomT = zoomT;
+  uWash.value = 1 - smooth(0, 0.7, zoomT) * 0.85; G3.zoomT = zoomT;
   const tx = cam.x, tz = cam.y, ty = Math.max(0, hGrid(tx - 0.5, tz - 0.5)) * 0.6;
   camera.position.set(tx + Math.sin(yaw) * Math.sin(tilt) * dist, ty + Math.cos(tilt) * dist, tz + Math.cos(yaw) * Math.sin(tilt) * dist);
   camera.up.set(0, 1, 0); camera.lookAt(tx, ty, tz);
@@ -906,11 +1012,11 @@ function install() {
   document.body.insertBefore(cv, document.body.firstChild);
   renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xcfe3f1, 100, 600);
   camera = new THREE.PerspectiveCamera(FOV, window.innerWidth / window.innerHeight, 0.1, 2000);
-  hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a3f2c, 0.9); scene.add(hemi);
+  hemi = new THREE.HemisphereLight(0xc4ddff, 0x3d4a2a, 0.85); scene.add(hemi);
   sun = new THREE.DirectionalLight(0xfff1d6, 2.6); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; scene.add(sun); scene.add(sun.target);
   buildSky();
   const lb = document.createElement('div'); lb.id = 'labels3d'; document.body.insertBefore(lb, cv.nextSibling); labelBox = lb;
@@ -925,29 +1031,43 @@ function install() {
 }
 function setupWorld() {
   for (const o of [terrain, water, ...(trees || [])]) if (o) { scene.remove(o); o.geometry.dispose(); }
-  Hs = null; depthTex = null; trees = null; _ovKey = ''; _pix = null; _ownPrev = null;
-  R.ovDirty = true; R._ovFull = true; buildTerrain(); buildWater(); drawTerritory(true); treeDirty = true;
+  Hs = null; Fw = null; _townKey = new Map(); depthTex = null; trees = null; _ovKey = ''; _pix = null; _ownPrev = null;
+  R.ovDirty = true; R._ovFull = true; buildTerrain(); _townKey = new Map(G.cities.map(c => [c.y * M.W + c.x, Math.round(townRadius(c) * 4)])); buildWater(); drawTerritory(true); treeDirty = true;
   if (!houses) { buildCityMeshes(); buildUnitMeshes(); buildFieldMeshes(); }
   if (clouds) { scene.remove(clouds); clouds.geometry.dispose(); } buildClouds();
   G3.world = M; lastCityT = -1e9;
 }
+// automatic quality: if frames come too slowly for a few seconds, draw fewer pixels, then softer shadows
+let _qT = 0, _qN = 0, _qSum = 0, _qLevel = 0;
+function adaptQuality(dt) {
+  if (!(dt > 0) || dt > 0.5 || document.hidden) return;
+  _qSum += dt; _qN++; _qT += dt; if (_qT < 4) return;
+  const avg = _qSum / _qN; _qT = 0; _qSum = 0; _qN = 0;
+  if (avg < 1 / 40 || _qLevel >= 3) return;
+  _qLevel++;
+  if (_qLevel === 1 && renderer.getPixelRatio() > 1) renderer.setPixelRatio(1);
+  else if (_qLevel <= 2) { sun.shadow.mapSize.set(_qLevel === 2 ? 2048 : 2048, 2048); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  else { sun.shadow.mapSize.set(1024, 1024); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  G3.quality = _qLevel;
+}
 function frame3d(dt) {
   if (!M || !tileR || tileR.length !== M.N) return;
   if (G3.world !== M) setupWorld();
-  const now = performance.now();
-  if (dirtyBox) { const b = dirtyBox; dirtyBox = null; buildHeights(b); fillTerrain(b[0], b[1], b[2], b[3]); treeDirty = true; lastCityT = -1e9; }
-  if (R._ovJob || (R.ovDirty && now - (R.ovT || 0) > (R._busy ? 1500 : UI.speed >= 3 ? 650 : 300))) { try { buildOverlay(R._busy || UI.speed >= 3 ? 4 : 8); } catch (e) { console.warn(e); } }
-  if (now - lastTerrT > 250) { lastTerrT = now; drawTerritory(); }
-  if (treeDirty && now - lastTreeT > 3000) { lastTreeT = now; buildTrees(); }
-  if (now - lastCityT > 900) { const force = lastCityT < 0; lastCityT = now; if (updateCities(force)) updateFields(); }
-  updateUnits(); updateSelection();
+  adaptQuality(dt);
+  const now = performance.now(); const P = G3.perf || (G3.perf = {}); const T = (k, f) => { const a = performance.now(); const r = f(); const d = performance.now() - a; const q = P[k] || (P[k] = { n: 0, sum: 0, max: 0, over8: 0 }); q.n++; q.sum += d; if (d > q.max) q.max = d; if (d > 8) q.over8++; return r; };
+  if (dirtyBox) { const b = dirtyBox; dirtyBox = null; buildHeights(b); fillTerrain(b[0], b[1], b[2], b[3]); treeDirty = true; _citySig = ''; _fieldMonth = -1; }
+  if (R._ovJob || (R.ovDirty && now - (R.ovT || 0) > (R._busy ? 1500 : UI.speed >= 3 ? 650 : 300))) { try { T('gameOverlay', () => buildOverlay(R._busy || UI.speed >= 3 ? 4 : 8)); } catch (e) { console.warn(e); } }
+  if (now - lastTerrT > 250) { lastTerrT = now; T('territory', () => drawTerritory()); if (G3._polMs != null) { const q = P.pol || (P.pol = { n: 0, sum: 0, max: 0, over8: 0, boxes: 0 }); q.n++; q.sum += G3._polMs; q.max = Math.max(q.max, G3._polMs); q.boxes = Math.max(q.boxes, G3._polBoxes); if (G3._polMs > 8) q.over8++; G3._polMs = null; } }
+  if (treeDirty && now - lastTreeT > 3000) { lastTreeT = now; T('trees', buildTrees); }
+  if (now - lastCityT > 900) { const force = lastCityT < 0; lastCityT = now; const rebuilt = T('cities', () => updateCities(force)); T('walls', () => updateNationalWalls()); if (rebuilt || fortKey() !== _fortKey) T('forts', updateForts); if ((rebuilt || ((G.month / 3) | 0) !== _fieldMonth) && (force || now - _fieldT > 2500)) { _fieldMonth = (G.month / 3) | 0; _fieldT = now; T('fields', updateFields); } }
+  T('units', updateUnits); T('selection', updateSelection);
   waterMat.uniforms.uTime.value = R.time;
   syncCamera();
   updateClouds(dt, G3.zoomT || 0);
   fields.visible = worksM.visible = derricks.visible = (G3.zoomT || 0) > 0.2;
   const sd = tmpV.copy(sun.position).sub(sun.target.position).normalize(); waterMat.uniforms.uSun.value.copy(sd); sky.material.uniforms.uSun.value.copy(sd);
-  renderer.render(scene, camera);
-  updateLabels();
+  T('render', () => renderer.render(scene, camera));
+  T('labels', updateLabels);
 }
 
 // ---------- hook into the game ----------
@@ -977,6 +1097,6 @@ G3.enable = function () {
   document.body.classList.add('mode3d');
 };
 G3.stats = () => ({ wagons: wagons && wagons.count, folk: folk && folk.count, walls: wallsM && wallsM.count, nwalls: nwallM && nwallM.count, forts: fortBase && fortBase.count, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, houses: houses && houses.count, trees: trees && trees.reduce((s, t) => s + t.count, 0), soldiers: soldiers && soldiers.count });
-G3.prof = () => { const t = {}; const time = (k, f) => { const a = performance.now(); f(); t[k] = +(performance.now() - a).toFixed(1); }; time('overlay', () => drawTerritory(true)); time('overlayBuild', () => { R.ovDirty = true; R._ovFull = true; buildOverlay(Infinity); while (R._ovJob) buildOverlay(Infinity); }); time('cities', () => updateCities(true)); time('citySig', citySig); time('compose', () => { _ovKey = ''; drawTerritory(); }); time('fields', updateFields); time('units', updateUnits); time('trees', buildTrees); time('terrain16x16', () => { buildHeights([40, 40, 56, 56]); fillTerrain(40, 40, 56, 56); }); return t; };
+G3.prof = () => { const t = {}; const time = (k, f) => { const a = performance.now(); f(); t[k] = +(performance.now() - a).toFixed(1); }; time('overlay', () => drawTerritory(true)); time('overlayBuild', () => { R.ovDirty = true; R._ovFull = true; buildOverlay(Infinity); while (R._ovJob) buildOverlay(Infinity); }); time('cities', () => updateCities(true)); time('citySig', () => citySig()); time('compose', () => { _ovKey = ''; drawTerritory(); }); time('fields', updateFields); time('units', updateUnits); time('trees', buildTrees); time('terrain16x16', () => { buildHeights([40, 40, 56, 56]); fillTerrain(40, 40, 56, 56); }); return t; };
 G3.setView = (y, t) => { yaw = y; tiltAdj = t; };
 G3.dbg = () => ({ wards: wards && wards.filter(w => w.visible).length, beam: selBeam && selBeam.visible, prog: renderer.info.programs.length });
