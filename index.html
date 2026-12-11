@@ -48237,12 +48237,12 @@ void main() {
       const lmS = lm ? LM_SCALE[lm] * (capital ? 1.4 : 1) : 0, lmR = lm ? Math.max(TM[lm].w, TM[lm].d) * lmS * 0.5 : 0;
       for (let k = 0; k < n; k++) {
         const a = k * 2.39996 + c.id, r = (0.12 + 0.14 * Math.sqrt(k)) * CS + lmR * 0.6;
-        rmax = Math.max(rmax, r);
         const px2 = cx + Math.cos(a) * r, py2 = cy + Math.sin(a) * r;
         const centre = 1 - r / ((0.12 + 0.14 * Math.sqrt(n)) * CS);
         const h1 = hash2(c.id, k), h2 = hash2(k, c.id), h3 = hash2(c.id + 7, k), shade = 0.85 + hash2(k, c.id + 1) * 0.25;
         const gy = hAt(px2, py2) - 0.02;
         if (gy < 0) continue;
+        rmax = Math.max(rmax, r);
         const rot = Math.round(a / 1.5708) * 1.5708 + (hash2(k, 3) - 0.5) * 0.3;
         if (useM) {
           let name, ms = 0.026 * (0.88 + h1 * 0.25), sy = 0.9 + h3 * 0.25;

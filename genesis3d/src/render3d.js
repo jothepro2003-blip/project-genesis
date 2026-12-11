@@ -733,11 +733,12 @@ function updateCities(force) {
     const lm = useM && sty >= 1 ? (era <= 3 ? 'bld_temple' : era <= 6 ? (capital ? 'bld_castle' : era === 6 ? 'bld_factory' : 'bld_cathedral') : 'bld_skyscraper') : null;
     const lmS = lm ? LM_SCALE[lm] * (capital ? 1.4 : 1) : 0, lmR = lm ? Math.max(TM[lm].w, TM[lm].d) * lmS * 0.5 : 0;
     for (let k = 0; k < n; k++) {
-      const a = k * 2.39996 + c.id, r = (0.12 + 0.14 * Math.sqrt(k)) * CS + lmR * 0.6; rmax = Math.max(rmax, r);
+      const a = k * 2.39996 + c.id, r = (0.12 + 0.14 * Math.sqrt(k)) * CS + lmR * 0.6;
       const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
       const centre = 1 - r / ((0.12 + 0.14 * Math.sqrt(n)) * CS);
       const h1 = hash2(c.id, k), h2 = hash2(k, c.id), h3 = hash2(c.id + 7, k), shade = 0.85 + hash2(k, c.id + 1) * 0.25;
       const gy = hAt(px, py) - 0.02; if (gy < 0.0) continue; // no houses under the sea or a lake
+      rmax = Math.max(rmax, r); // the walls ring the houses that stand, so an island town is not walled out to sea
       const rot = Math.round(a / 1.5708) * 1.5708 + (hash2(k, 3) - 0.5) * 0.3;
       if (useM) { // the designer's houses, by age: huts, timber, stone, brick, apartment blocks, towers in the middle
         let name, ms = 0.026 * (0.88 + h1 * 0.25), sy = 0.9 + h3 * 0.25;

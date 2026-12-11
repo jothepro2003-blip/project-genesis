@@ -174,3 +174,7 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
 - The sea, the sky, the clouds, the grass and the far islands all darken and take the moon's colour; the sun's glint on the water becomes the moon's.
 - The ☾ button on the compass turns the cycle off (always day) and back on; the choice is remembered. The War Room always stays in its own light.
 - `G3.timeOfDay(t)` fixes the time for screenshots and tests (0.3 day, 0.7 dusk, 0.82 night); `G3.timeOfDay(null)` lets it run again.
+
+## Patch 7.13: small fixes (2026-12-12)
+- A town on a tiny island is walled round its own houses (a little sea fort) instead of a ring standing out at sea.
+- The "belief is full" message test now starts just under the line; the message itself always worked in play.

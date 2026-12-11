@@ -24,7 +24,7 @@ const results = []; const ok = (name, pass, info) => { results.push(pass); conso
     gs.belief = BELIEF_CAP; updateTop(true);
     const pill = document.querySelector('#wstats .belief'); UI.tab = 'god'; renderPanel(true); const html = $('#pbody').innerHTML;
     // crossing the cap during a year shows a toast
-    gs.belief = BELIEF_CAP * 0.9; const t0 = document.querySelectorAll('.toast').length; G._noCards = false; while (G.month !== 11) simTick(); simTick(); G._noCards = true;
+    gs.belief = BELIEF_CAP * 0.97 - 0.5; const t0 = document.querySelectorAll('.toast').length; G._noCards = false; while (G.month !== 11) simTick(); simTick(); G._noCards = true;
     const toasts = [...document.querySelectorAll('.toast')].map(t => t.textContent).filter(t => /belief is full/.test(t)).length;
     return { before: /full/.test(before), cls: pill ? pill.className : '', tag: pill ? /FULL/.test(pill.textContent) : false, panel: /Your belief is full/.test(html), toasts };
   });

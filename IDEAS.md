@@ -32,8 +32,8 @@ Marks: ★ = you love it · ? = maybe, decide later · (designer) = needs models
 
 ## Found while testing
 - **Treasuries after fewer cities:** with fewer, bigger nations the median treasury at year 420 went up (one test seed: 21k → 64k; others mixed). The richest stay under 1M. Watch it; trim gold if nations sit on piles.
-- **Tiny island towns:** a town on a one-tile island shows as a wall ring standing in the sea with hardly any houses (houses are no longer drawn under water). Better: shrink the ring to the island, or no ring.
-- **"A message appears when belief fills up" (p5c) fails**, and did before this round too: the toast never shows.
+- ✔ (Patch 7.13) **Tiny island towns:** a town on a one-tile island shows as a wall ring standing in the sea with hardly any houses (houses are no longer drawn under water). Better: shrink the ring to the island, or no ring.
+- ✔ (Patch 7.13: the test started too far below the line for the test world's income; the game was fine) **"A message appears when belief fills up" (p5c) fails**, and did before this round too: the toast never shows.
 - **Small garrisons fall fast even behind intact walls.** A town with 262 defenders against 3,000 soldiers lost its whole garrison in two months while its walls still stood at 82%, then fell. Behind intact walls defenders still take a quarter of normal losses, so a small garrison runs out quickly. Worth a look: maybe defenders behind standing walls should barely die at all, so the walls really have to come down (or the town starve) first.
 
 ## Big ideas
