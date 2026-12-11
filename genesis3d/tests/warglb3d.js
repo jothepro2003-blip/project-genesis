@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
   for (let i = 0; i < 30; i++) { if (await p.evaluate(() => G3.warRoomGLB())) break; await p.waitForTimeout(1000); }
   const info = await p.evaluate(() => ({ glb: !!(window.G3 && G3.warRoomGLB && G3.warRoomGLB()), failed: G3.assets.failed }));
   const out = process.argv[2] || '/home/user/shots3d/wr';
-  for (const [n, f] of [['table', () => { fitCamera(); R.cam.z = minZoom(); G3.setView(0.5, 0.35); }], ['low', () => { fitCamera(); R.cam.z = minZoom(); G3.setView(2.2, 0.75); }], ['map', () => { fitCamera(); G3.setView(0.2, 0.2); }]]) {
+  for (const [n, f] of [['table', () => { fitCamera(); R.cam.z = minZoom(); G3.setView(0.5, 0.35); }], ['low', () => { fitCamera(); R.cam.z = minZoom(); G3.setView(2.2, 0.75); }], ['map', () => { fitCamera(); G3.setView(0.2, 0.2); }], ['wide', () => { fitCamera(); R.cam.z = minZoom(); G3.setView(0, 0.95); }]]) {
     await p.evaluate(`(${f})()`); await p.waitForTimeout(2500); await p.screenshot({ path: `${out}_${n}.png` });
   }
   console.log(JSON.stringify(info), errs); await b.close();

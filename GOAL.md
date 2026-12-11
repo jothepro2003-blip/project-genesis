@@ -122,3 +122,9 @@ Feedback: the map on the war-room table was far too bright; the map still had a 
 - Map edge: the last tiles of open water deepen into the ocean and the water turns fully opaque there, so the straight line at the border is gone.
 - God panel: ⚔️ Friends & Foes near the top (the rival's people, nations at war with your people and how each war goes, allies, nations that worship the rival). Long explanations fold away behind ▸ and stay open once opened. Both 2D and 3D.
 - 3D map: enemy nations' names glow red with ⚔; the rival's people glow violet with 👁.
+
+## Patch 7.2: a War Room that doesn't look like Lego (2026-12-12)
+Feedback: the designer's room (kept under 30,000 triangles) looked flat and plastic: no texture, no dramatic light.
+- Surfaces are painted on in the shader, by material: wood grain with rings and streaks, veined polished marble, woven carpet with a diamond lattice, brushed gold with engraving and tarnish, stone blocks with mortar, mottled plaster, leather, parchment. Grime gathers where walls meet the floor. No new files, no extra triangles.
+- Metal and marble reflect a soft room environment instead of looking like plastic.
+- Light: a pool of light round the table; the hall darkens with distance and height. Sunbeams with drifting dust fall through the back windows. Table, chairs and props cast shadows.

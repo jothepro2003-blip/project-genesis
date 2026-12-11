@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 const G3 = { on: false };
 window.G3 = G3;
@@ -1423,21 +1424,111 @@ function mergeByMaterial(root, xf) { // -> [{ mat, geo }] one merged geometry pe
     const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld); geo.applyMatrix4(xf);
     for (const a of Object.keys(geo.attributes)) if (a !== 'position' && a !== 'normal' && !(a === 'uv' && m.map)) geo.deleteAttribute(a);
     const g2 = geo.index ? geo.toNonIndexed() : geo; if (!g2.attributes.normal) g2.computeVertexNormals();
-    if (!by.has(key)) by.set(key, { m, geos: [] }); by.get(key).geos.push(g2); });
-  return [...by.values()].map(({ m, geos }) => ({ m, geo: mergeGeometries(geos) }));
+    g2.computeBoundingBox(); if (!by.has(key)) by.set(key, { m, geos: [], boxes: [] }); const e = by.get(key); e.geos.push(g2); e.boxes.push(g2.boundingBox.clone()); });
+  return [...by.values()].map(({ m, geos, boxes }) => ({ m, geo: mergeGeometries(geos), boxes }));
+}
+// ---- war room surfaces ----
+// The designer's room is low-poly with flat colours. The detail is painted on in the shader instead of with
+// more triangles or image files: wood grain, veined marble, woven carpet, brushed and tarnished brass, stone
+// blocks, plaster, leather. The light falls off away from the table, so the hall fades into warm shadow.
+const ROOM_KIND = { wood: 1, woodDark: 1, woodLight: 1, floorA: 2, floorB: 2, floorBorder: 2, rug: 3, rugInner: 3, rugBorder: 3, velvet: 3, hallBanner: 3, team: 3,
+  brass: 4, steel: 4, iron: 4, stone: 5, stoneTrim: 5, plaster: 6, leather: 7, leatherB: 7, parchment: 8, feather: 8, wax: 8 };
+const uRoomC = { value: new THREE.Vector3() }, uRoomK = { value: 1 }, uRoomDark = { value: 1 };
+let _roomEnv = null;
+function roomEnv() { if (!_roomEnv) { const pm = new THREE.PMREMGenerator(renderer); _roomEnv = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose(); } return _roomEnv; }
+function roomSurface(mat, kind) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uRoomC = uRoomC; sh.uniforms.uRoomK = uRoomK; sh.uniforms.uRoomDark = uRoomDark;
+    sh.vertexShader = 'varying vec3 vRP; varying vec3 vRN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vRP = (modelMatrix * vec4(transformed, 1.0)).xyz; vRN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = `varying vec3 vRP; varying vec3 vRN; uniform vec3 uRoomC; uniform float uRoomK; uniform float uRoomDark;
+      float rh(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+      float rn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(rh(i),rh(i+vec2(1,0)),f.x), mix(rh(i+vec2(0,1)),rh(i+vec2(1,1)),f.x), f.y); }
+      float rfbm(vec2 p){ return rn(p)*0.5 + rn(p*2.03+7.1)*0.27 + rn(p*4.1+3.3)*0.15 + rn(p*8.3+1.7)*0.08; }
+      // room coordinates (1 = the room's scale) and the plane this face lies in
+      vec2 rplane(vec3 p, vec3 n, out float vert){ vec3 a = abs(n); vert = 1.0 - step(a.x, a.y) * step(a.z, a.y); return a.y >= a.x && a.y >= a.z ? p.xz : (a.x > a.z ? vec2(p.z, p.y) : vec2(p.x, p.y)); }
+      const int KIND = ${kind};
+      ` + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      vec3 rp = (vRP - uRoomC) / uRoomK; float vert; vec2 q = rplane(rp, vRN, vert);
+      float rough = roughness, bump = 0.0; vec2 bq = q;
+      if (KIND == 1) { // wood: long grain, growth rings, fine streaks, darker knots
+        vec2 g = vert > 0.5 ? vec2(q.y, q.x) : q; g = vec2(g.x * 3.0, g.y * 90.0);
+        float w = rfbm(vec2(g.x * 0.6, g.y * 0.05)) * 3.0;
+        float ring = 0.5 + 0.5 * sin(g.y * 0.9 + w * 6.0);
+        float streak = rn(vec2(g.x * 4.0, g.y * 1.3));
+        float t = ring * 0.55 + streak * 0.45;
+        diffuseColor.rgb *= mix(0.62, 1.32, t) * (0.85 + 0.3 * rn(q * 9.0));
+        rough = mix(0.38, 0.7, streak); bump = ring * 0.6 + streak * 0.4; bq = g * 0.02;
+      } else if (KIND == 2) { // polished marble: soft clouds and dark veins
+        vec2 m = q * 9.0; float f = rfbm(m * 0.7);
+        float v = 1.0 - abs(sin((m.x * 0.8 + m.y * 0.55) + f * 7.0));
+        float vein = pow(v, 14.0) * 0.55 + pow(1.0 - abs(sin(m.y * 1.7 - m.x * 0.4 + f * 9.0)), 30.0) * 0.3;
+        diffuseColor.rgb *= (0.9 + f * 0.22) * (1.0 - vein * 0.55);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 1.0, 0.9), f);
+        rough = 0.16 + f * 0.12;
+      } else if (KIND == 3) { // cloth: weave, nap and a faint repeating pattern
+        vec2 c = q * 900.0; float weave = 0.5 + 0.25 * (sin(c.x) * sin(c.y + sin(c.x * 0.5)));
+        float nap = rfbm(q * 120.0);
+        vec2 r = q * 26.0; vec2 dg = abs(fract(vec2(r.x + r.y, r.x - r.y)) - 0.5); // a diamond lattice woven into the pile
+        float pat = 1.0 - smoothstep(0.03, 0.07, min(dg.x, dg.y));
+        diffuseColor.rgb *= (0.78 + weave * 0.25 + nap * 0.18) * (1.0 - pat * 0.25 * (1.0 - vert));
+        rough = 0.95; bump = weave * 0.5 + nap * 0.5; bq = q * 60.0;
+      } else if (KIND == 4) { // metal: brushed lines and tarnish
+        vec2 b = q * vec2(30.0, 700.0); float brush = rn(b);
+        float tar = smoothstep(0.5, 0.85, rfbm(q * 40.0)) * 0.6;
+        // engraved scrollwork: thin curling lines cut into the metal
+        vec2 e = q * 38.0; float scroll = abs(sin(e.x + 1.6 * sin(e.y * 1.3)) * sin(e.y + 1.6 * sin(e.x * 1.1)));
+        float cut = (1.0 - smoothstep(0.0, 0.09, scroll)) * (1.0 - vert);
+        diffuseColor.rgb *= (0.92 + brush * 0.14) * mix(0.72, 0.5, tar) * (1.0 - cut * 0.3);
+        rough = mix(0.3, 0.55, tar) + brush * 0.1;
+      } else if (KIND == 5) { // dressed stone: blocks, mortar, chips
+        vec2 s = q * vec2(6.0, 11.0); float row = floor(s.y); s.x += mod(row, 2.0) * 0.5;
+        vec2 cell = floor(s), fr = fract(s);
+        float mortar = smoothstep(0.0, 0.05, min(min(fr.x, 1.0 - fr.x) * 0.6, min(fr.y, 1.0 - fr.y)));
+        float tone = rh(cell) * 0.22 + rfbm(q * 50.0) * 0.18;
+        diffuseColor.rgb *= mix(0.55, 1.0, mortar) * (0.86 + tone);
+        rough = 0.9; bump = mortar * 0.8 + rfbm(q * 80.0) * 0.2; bq = q * 20.0;
+      } else if (KIND == 6) { // plaster: soft mottling, a little grime low down
+        float f = rfbm(q * 12.0); diffuseColor.rgb *= 0.88 + f * 0.2; rough = 0.92; bump = rfbm(q * 140.0); bq = q * 90.0;
+      } else if (KIND == 7) { // leather: grain and worn patches
+        float f = rfbm(q * 220.0), w = rfbm(q * 12.0); diffuseColor.rgb *= (0.8 + f * 0.25) * (1.0 + smoothstep(0.55, 0.8, w) * 0.4); rough = mix(0.45, 0.8, f); bump = f; bq = q * 150.0;
+      } else if (KIND == 8) { // parchment, wax, feathers: fibres and stains
+        float f = rfbm(q * 60.0); diffuseColor.rgb *= 0.9 + f * 0.15 - smoothstep(0.62, 0.8, rfbm(q * 8.0)) * 0.15; rough = 0.85;
+      }
+      // grime gathers low on the walls, where they meet the floor
+      float floorY = uRoomC.y; float hgt = (vRP.y - floorY) / uRoomK;
+      diffuseColor.rgb *= mix(1.0, mix(0.72, 1.0, smoothstep(0.0, 0.08, hgt)), vert);
+      `)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = rough;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (bump != 0.0) { float e = 0.002; float b0 = bump; vec2 dd = vec2(rn(bq * 37.0 + vec2(e * 37.0, 0.0)) - rn(bq * 37.0), rn(bq * 37.0 + vec2(0.0, e * 37.0)) - rn(bq * 37.0));
+        normal = normalize(normal + (viewMatrix * vec4(dd.x * 0.35 * b0, 0.0, dd.y * 0.35 * b0, 0.0)).xyz); }`)
+      .replace('#include <opaque_fragment>', `
+      { // pools of light round the table; the hall falls away into warm shadow, highest and furthest darkest
+        float d = length(rp.xz / vec2(1.0, 0.8));
+        float pool = mix(1.0, 0.22, smoothstep(0.5, 1.7, d)) * mix(1.0, 0.5, smoothstep(0.2, 0.9, hgt)) * (KIND == 2 ? 0.78 : 1.0);
+        outgoingLight *= mix(1.0, pool, uRoomDark);
+      }
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'room' + kind;
 }
 function buildWarRoomGLB() {
   const g = new THREE.Group(), W = Wt, H = Ht, k = W, top = 0.7, floorY = top - 0.5 * k;
   const civs = (G.civs || []).filter(c => c && c.alive !== false); let teamN = 0;
   const flamePos = [];
-  const add = (root, xf) => { for (const { m, geo } of mergeByMaterial(root, xf)) {
+  uRoomC.value.set(W / 2, floorY, H / 2); uRoomK.value = k;
+  const add = (root, xf) => { for (const { m, geo, boxes } of mergeByMaterial(root, xf)) {
     const name = (m.name || '').toLowerCase(), col = m.color ? m.color.clone() : new THREE.Color(0xaaaaaa);
     const mat = new THREE.MeshStandardMaterial({ color: col, roughness: m.roughness != null ? m.roughness : 0.8, metalness: m.metalness || 0, map: m.map || null, side: m.side });
     if (name === 'team') { const c = civs[teamN++ % Math.max(1, civs.length)]; if (c && c.color) mat.color.setRGB(lin(c.color[0]), lin(c.color[1]), lin(c.color[2])); mat.side = THREE.DoubleSide; }
     if (name === 'window') { mat.emissive.set(0xfff2dc); mat.emissiveIntensity = 1.3; }
     else if (name === 'flame') { mat.emissive.set(0xffb050); mat.emissiveIntensity = 2.5; geo.computeBoundingBox(); }
-    else { mat.emissive.copy(mat.color); mat.emissiveIntensity = 0.32; } // the room's own soft daylight
-    const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; g.add(mesh);
+    else { mat.emissive.copy(mat.color); mat.emissiveIntensity = ROOM_KIND[m.name] === 2 ? 0.05 : 0.2; } // a little warm bounce light; the rest comes from the lights
+    const kind = ROOM_KIND[m.name] || 0;
+    if (name !== 'window' && name !== 'flame') { mat.envMap = roomEnv(); mat.envMapIntensity = kind === 4 ? 0.45 : kind === 2 ? 0.3 : 0.12; if (kind === 4) mat.metalness = 0.85; roomSurface(mat, kind); }
+    const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; mesh.castShadow = root !== roomGLB.hall; g.add(mesh);
+    if (name === 'window') g.userData.windows = boxes;
     if (name === 'flame') g.userData.flameMat = mat;
   } };
   const xfRoom = new THREE.Matrix4().compose(new THREE.Vector3(W / 2, floorY, H / 2), new THREE.Quaternion(), new THREE.Vector3(k, k, k));
@@ -1447,6 +1538,31 @@ function buildWarRoomGLB() {
   const lights = [];
   for (const [x, z] of [[-0.7, -0.53], [0.7, -0.53], [-0.7, 0.53], [0.7, 0.53]]) { const L = new THREE.PointLight(0xffa04a, 260, k * 1.2, 1.6); L.position.set(W / 2 + x * k, floorY + 0.75 * k, H / 2 + z * k); g.add(L); lights.push(L); }
   g.userData.flames = []; g.userData.lights = lights; g.userData.top = top; g.userData.glb = true;
+  // sunlight slanting in through the windows of the back wall, with dust drifting in it
+  const wins = (g.userData.windows || []).filter(b => b.max.z - b.min.z < 1 && b.max.z < H / 2);
+  if (wins.length) {
+    const dir = new THREE.Vector3(0.12, -0.9, 1).normalize(), fy = floorY + 0.5, pos = [], uv = [];
+    const proj = v => v.clone().addScaledVector(dir, (v.y - fy) / -dir.y);
+    for (const b of wins) {
+      const z = b.max.z + 1, c = [new THREE.Vector3(b.min.x, b.min.y, z), new THREE.Vector3(b.max.x, b.min.y, z), new THREE.Vector3(b.max.x, b.max.y, z), new THREE.Vector3(b.min.x, b.max.y, z)];
+      const f = c.map(proj);
+      for (let i = 0; i < 4; i++) { const a = c[i], b2 = c[(i + 1) % 4], fa = f[i], fb = f[(i + 1) % 4];
+        for (const [v, u, t] of [[a, 0, 0], [b2, 1, 0], [fb, 1, 1], [a, 0, 0], [fb, 1, 1], [fa, 0, 1]]) { pos.push(v.x, v.y, v.z); uv.push(u, t); } }
+    }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const sm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uTime: { value: 0 } },
+      vertexShader: `varying vec2 vUv; varying vec3 vP; void main(){ vUv = uv; vP = (modelMatrix*vec4(position,1.0)).xyz; gl_Position = projectionMatrix*viewMatrix*vec4(vP,1.0); }`,
+      fragmentShader: `uniform float uTime; varying vec2 vUv; varying vec3 vP;
+        float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
+        void main(){
+          float side = smoothstep(0.0, 0.35, vUv.x) * smoothstep(1.0, 0.65, vUv.x);
+          float along = smoothstep(0.0, 0.08, vUv.y) * (1.0 - vUv.y * 0.75);
+          vec3 q = floor(vP * 0.6 + vec3(0.0, uTime * 1.2, uTime * 0.4));
+          float dust = step(0.993, h(q)) * 0.35;
+          gl_FragColor = vec4(vec3(1.0, 0.86, 0.62) * (0.16 + dust * 0.25) * side * along, 1.0);
+        }` });
+    const shafts = new THREE.Mesh(sg, sm); shafts.renderOrder = 6; g.add(shafts); g.userData.shaftMat = sm;
+  }
   return g;
 }
 const _sky0 = {};
@@ -1465,9 +1581,10 @@ function setWarRoom(on) {
   waterMat.uniforms.uSkyTop.value.set(G3.war ? 0x3e5068 : 0x4f6d8c); waterMat.uniforms.uSkyHor.value.set(G3.war ? 0x8a7660 : 0xb4c0c8);
   const b = document.querySelector('#compass3d [data-war]'); if (b) b.classList.toggle('on', G3.war);
 }
+G3._roomInfo = () => warRoom && { W: Wt, H: Ht, c: uRoomC.value.toArray(), k: uRoomK.value, win: (warRoom.userData.windows || []).map(b => [...b.min.toArray(), ...b.max.toArray()].map(v => +v.toFixed(1))), box: (() => { const b = new THREE.Box3().setFromObject(warRoom); return [...b.min.toArray(), ...b.max.toArray()].map(v => +v.toFixed(0)); })() };
 G3.setWarRoom = setWarRoom; G3.warRoomGLB = () => !!(warRoom && warRoom.userData.glb);
 function warFrame() {
-  if (!G3.war || !warRoom) return; const { flames, lights, flameMat } = warRoom.userData;
+  if (!G3.war || !warRoom) return; const { flames, lights, flameMat, shaftMat } = warRoom.userData; if (shaftMat) shaftMat.uniforms.uTime.value = R.time;
   if (flameMat) { flameMat.emissiveIntensity = 2.3 + Math.sin(R.time * 11) * 0.25 + Math.sin(R.time * 23) * 0.15; for (let i = 0; i < lights.length; i++) lights[i].intensity = 230 * (0.88 + Math.sin(R.time * 11 + i * 3) * 0.08); return; }
   for (let i = 0; i < flames.length; i++) { const f = 0.85 + Math.sin(R.time * 11 + i * 3) * 0.08 + Math.sin(R.time * 23 + i) * 0.05; flames[i].scale.set(f, 1.8 * f, f); lights[i].intensity = 230 * f; }
 }
