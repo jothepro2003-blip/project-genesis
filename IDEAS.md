@@ -23,6 +23,10 @@ Marks: ★ = you love it · ? = maybe, decide later · (designer) = needs models
 
 ---
 
+## Waiting on the designer
+- **War Room v2:** baked base colour, three.js GLB, same dimensions as v1 (prompt sent 2026-12-12).
+- **Concrete wall redesign:** v1 has end pillars that turn into ribs when squeezed round a town. New piece: shorter than tall, no vertical detail, flat ends, under 150 triangles (prompt sent 2026-12-12).
+
 ## Found while testing
 - **Small garrisons fall fast even behind intact walls.** A town with 262 defenders against 3,000 soldiers lost its whole garrison in two months while its walls still stood at 82%, then fell. Behind intact walls defenders still take a quarter of normal losses, so a small garrison runs out quickly. Worth a look: maybe defenders behind standing walls should barely die at all, so the walls really have to come down (or the town starve) first.
 
