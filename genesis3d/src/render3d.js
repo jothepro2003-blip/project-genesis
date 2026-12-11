@@ -507,20 +507,39 @@ function buildSky() {
 }
 
 // ---------- trees ----------
-function makeTreeGeo() {
-  const crown = new THREE.ConeGeometry(0.16, 0.42, 6, 1); crown.translate(0, 0.32, 0);
-  const trunk = new THREE.CylinderGeometry(0.025, 0.035, 0.14, 5); trunk.translate(0, 0.07, 0);
-  return mergeGeos([[crown, [1, 1, 1]], [trunk, [0.42, 0.3, 0.22]]]);
+function lumpy(g, amt, seed) { // push vertices in and out a little so a crown is not a perfect solid
+  g = g.index ? g.toNonIndexed() : g; const p = g.attributes.position; const key = v => `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`; const off = new Map(), v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = key(v); if (!off.has(k)) off.set(k, 1 + (hash2(off.size + seed * 131, 17) - 0.5) * amt); const f = off.get(k); p.setXYZ(i, v.x * f, v.y * (1 + (f - 1) * 0.5), v.z * f); }
+  return g;
 }
-function makeLeafyGeo() {
-  const crown = new THREE.IcosahedronGeometry(0.17, 0); crown.scale(1, 0.9, 1); crown.translate(0, 0.27, 0);
-  const trunk = new THREE.CylinderGeometry(0.025, 0.035, 0.14, 5); trunk.translate(0, 0.07, 0);
-  return mergeGeos([[crown, [1, 1, 1]], [trunk, [0.42, 0.3, 0.22]]]);
+function makeTreeGeo() { // a fir: three stacked, slightly ragged tiers
+  const parts = [];
+  for (let t = 0; t < 3; t++) { const r = 0.18 - t * 0.045, h = 0.24 - t * 0.04, c = lumpy(new THREE.ConeGeometry(r, h, 7, 1), 0.25, t + 3); c.translate(0, 0.16 + t * 0.12 + h / 2, 0); parts.push([c, [1, 1, 1], 1]); }
+  const trunk = new THREE.CylinderGeometry(0.022, 0.032, 0.18, 5); trunk.translate(0, 0.09, 0); parts.push([trunk, [0.32, 0.22, 0.15], 0]);
+  return mergeGeos(parts);
 }
-function mergeGeos(list) { // non-indexed merge with a per-part colour attribute
-  const P = [], N = [], C = [];
-  for (const [g0, c] of list) { const g = g0.index ? g0.toNonIndexed() : g0; g.computeVertexNormals(); const p = g.attributes.position.array, n = g.attributes.normal.array; for (let i = 0; i < p.length; i++) { P.push(p[i]); N.push(n[i]); } for (let i = 0; i < p.length / 3; i++) C.push(c[0], c[1], c[2]); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); return g;
+function makeLeafyGeo() { // a broadleaf: a clump of lumpy leaf masses around a forked trunk
+  const parts = [];
+  for (const [x, y, z, r] of [[0, 0.29, 0, 0.14], [0.08, 0.24, 0.04, 0.1], [-0.07, 0.25, -0.05, 0.105], [0.02, 0.36, -0.03, 0.095], [-0.03, 0.22, 0.08, 0.09]]) { const c = lumpy(new THREE.IcosahedronGeometry(r, 1), 0.35, Math.round(x * 100 + z * 50)); c.translate(x, y, z); parts.push([c, [1, 1, 1], 1]); }
+  const trunk = new THREE.CylinderGeometry(0.02, 0.032, 0.2, 5); trunk.translate(0, 0.1, 0); parts.push([trunk, [0.3, 0.21, 0.14], 0]);
+  return mergeGeos(parts);
+}
+function mergeGeos(list) { // non-indexed merge with a per-part colour attribute (and 'leaf': 1 on foliage)
+  const P = [], N = [], C = [], L = [];
+  for (const [g0, c, lf] of list) { const g = g0.index ? g0.toNonIndexed() : g0; g.computeVertexNormals(); const p = g.attributes.position.array, n = g.attributes.normal.array; for (let i = 0; i < p.length; i++) { P.push(p[i]); N.push(n[i]); } for (let i = 0; i < p.length / 3; i++) { C.push(c[0], c[1], c[2]); L.push(lf || 0); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('leaf', new THREE.Float32BufferAttribute(L, 1)); return g;
+}
+function foliageMat() { // leaves: clumps of light and shade, darker deep inside the crown, small bumps that catch the sun
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 });
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = 'attribute float leaf; varying float vLeaf; varying vec3 vTP; varying float vLy;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vLeaf = leaf; vLy = position.y; vTP = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = 'varying float vLeaf; varying vec3 vTP; varying float vLy;\nfloat fh(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7)))*43758.5453); }\nfloat fn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(mix(fh(i), fh(i+vec3(1,0,0)), f.x), mix(fh(i+vec3(0,1,0)), fh(i+vec3(1,1,0)), f.x), f.y), mix(mix(fh(i+vec3(0,0,1)), fh(i+vec3(1,0,1)), f.x), mix(fh(i+vec3(0,1,1)), fh(i+vec3(1,1,1)), f.x), f.y), f.z); }\n'
+      + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      if (vLeaf > 0.5) { float n = fn(vTP*38.0)*0.6 + fn(vTP*90.0)*0.4; diffuseColor.rgb *= (0.62 + n*0.6) * mix(0.55, 1.12, smoothstep(0.14, 0.5, vLy)); }
+      else diffuseColor.rgb *= 0.8 + 0.4*fn(vTP*vec3(140.0, 30.0, 140.0));`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (vLeaf > 0.5) { float e = 0.01; vec3 q = vTP*55.0; vec3 gr = vec3(fn(q + vec3(1,0,0)) - fn(q - vec3(1,0,0)), fn(q + vec3(0,1,0)) - fn(q - vec3(0,1,0)), fn(q + vec3(0,0,1)) - fn(q - vec3(0,0,1))); normal = normalize(normal - (viewMatrix * vec4(gr*0.6, 0.0)).xyz); }`);
+  };
+  return m;
 }
 function buildTrees() {
   for (const t of trees || []) { scene.remove(t); t.geometry.dispose(); }
@@ -535,7 +554,7 @@ function buildTrees() {
     }
   }
   const mk = (geo, list, tint) => {
-    const m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), Math.max(1, list.length));
+    const m = new THREE.InstancedMesh(geo, foliageMat(), Math.max(1, list.length));
     list.forEach(([px, py, s, b], k) => {
       tmpM.compose(tmpV.set(px, hAt(px, py) - 0.03, py), tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, hash2(k, 99) * 6.28), tmpS.set(s, s * (0.9 + hash2(k, 5) * 0.4), s));
       m.setMatrixAt(k, tmpM);
@@ -921,7 +940,7 @@ function buildClouds() {
   cloudData = { wind: 0 };
 }
 function updateClouds(dt, zoomT) {
-  const op = clamp(1 - zoomT * 1.8, 0, 1) * 0.75; clouds.material.uniforms.uOp.value = op; clouds.visible = op > 0.02;
+  const op = clamp(1 - zoomT * 1.8, 0, 1) * 0.75; clouds.material.uniforms.uOp.value = op; clouds.visible = op > 0.02 && !G3.war;
   cloudData.wind += 0.35 * dt * (UI.speed ? 1 + UI.speed * 0.5 : 0.6);
   clouds.material.uniforms.uWind.value = cloudData.wind;
 }
@@ -930,12 +949,12 @@ function updateClouds(dt, zoomT) {
 // Close up, tufts of grass stand on the meadows and sway in the wind. They are placed on a fixed lattice around
 // the point the camera looks at, entirely on the graphics card: each tuft reads the ground's height and colour
 // from textures, so the CPU does no work per tuft. Far out, or on a slow machine, there is no grass at all.
-let grass = null; const GR = { sp: 0.08, half: 7.5 };
+let grass = null; const GR = { sp: 0.1, half: 11 };
 const GRASS_D = () => { const d = {}; d[B.GRASS] = 1; d[B.PLAINS] = 0.85; d[B.SAVANNA] = 0.7; d[B.HILLS] = 0.75; d[B.TUNDRA] = 0.35; d[B.SWAMP] = 0.6; d[B.FOREST] = 0.55; d[B.TAIGA] = 0.4; d[B.JUNGLE] = 0.6; return d; };
 function updateGrassMask() {
   if (!grassMask || grassMask.length !== Wt * Ht) { grassMask = new Uint8Array(Wt * Ht); grassMaskTex = new THREE.DataTexture(grassMask, Wt, Ht, THREE.RedFormat); grassMaskTex.magFilter = grassMaskTex.minFilter = THREE.LinearFilter; grassMaskTex.unpackAlignment = 1; if (grass) grass.material.uniforms.uMask.value = grassMaskTex; }
   const D = GRASS_D();
-  for (let i = 0; i < Wt * Ht; i++) { let v = isLand(i) ? (D[M.biome[i]] || 0) : 0; if (M.cityAt[i] >= 0 || (fieldData && fieldData[i * 4 + 3] > 200)) v = 0; else if (fieldData && fieldData[i * 4 + 3] > 0) v *= 0.6; grassMask[i] = v * 255; }
+  for (let i = 0; i < Wt * Ht; i++) { let v = isLand(i) ? (D[M.biome[i]] || 0) : 0; if (M.cityAt[i] >= 0 || M.river[i] || (fieldData && fieldData[i * 4 + 3] > 200)) v = 0; else if (fieldData && fieldData[i * 4 + 3] > 0) v *= 0.6; grassMask[i] = v * 255; }
   grassMaskTex.needsUpdate = true;
 }
 function buildGrass() {
@@ -967,7 +986,7 @@ function buildGrass() {
         float dens = texture2D(uMask, wp/uMapSize).r;
         vec4 gd = ground(wp - 0.5/uSub*0.0);
         float ok = step(r3, dens*fade*uShow) * step(0.06, gd.a) * (1.0 - step(uHmax*0.62, gd.a));
-        float ht = (0.08 + 0.08*r1)*ok*(0.5 + 0.5*fade);
+        float ht = (0.1 + 0.09*r1)*ok*(0.5 + 0.5*fade);
         float ang = r2*6.2831, ca = cos(ang), sa = sin(ang);
         vec3 p = position; p.xz = vec2(p.x*ca - p.z*sa, p.x*ca*0.0 + p.x*sa + p.z*ca);
         float t = position.y;
@@ -982,7 +1001,7 @@ function buildGrass() {
       }`,
     fragmentShader: `varying vec3 vCol; varying float vTip;
       #include <fog_pars_fragment>
-      void main(){ vec3 c = vCol*mix(0.5, 1.12, vTip) + vec3(0.012, 0.018, 0.0)*vTip; gl_FragColor = vec4(c, 1.0);
+      void main(){ vec3 c = vCol*mix(0.45, 1.3, vTip) + vec3(0.02, 0.03, 0.0)*vTip; gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -993,7 +1012,7 @@ function buildGrass() {
 }
 function updateGrass() {
   if (!grass) return;
-  const show = smooth(20, 30, R.cam.z) * (_qLevel >= 2 ? 0 : 1);
+  const show = smooth(12, 22, R.cam.z) * (_qLevel >= 2 ? 0 : 1);
   grass.visible = show > 0.01; if (!grass.visible) return;
   const u = grass.material.uniforms, cx = R.cam.x, cy = R.cam.y;
   u.uCenter.value.set(Math.floor(cx / GR.sp) * GR.sp, Math.floor(cy / GR.sp) * GR.sp); u.uFocus.value.set(cx, cy); u.uTime.value = R.time; u.uShow.value = show;
@@ -1204,6 +1223,80 @@ function updateUnits() {
 }
 
 
+// ---------- the war room ----------
+// An optional view: the world becomes a model on a great oak war table, framed in carved wood, in a dark stone hall
+// lit by candles and braziers. The sea stops at the table's edge; zoom out to see the room.
+let warRoom = null; G3.war = false;
+function canvasTex(w, h, draw, rep) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; if (rep) t.repeat.set(rep[0], rep[1]); t.anisotropy = 8; return t; }
+function woodTex(rep) {
+  return canvasTex(512, 512, (x, w, h) => {
+    x.fillStyle = '#5a3a20'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 260; i++) { const y = hash2(i, 3) * h, a = 0.05 + hash2(i, 4) * 0.12; x.strokeStyle = hash2(i, 5) > 0.5 ? `rgba(30,16,6,${a})` : `rgba(140,96,56,${a})`; x.lineWidth = 1 + hash2(i, 6) * 3; x.beginPath(); x.moveTo(0, y); for (let px = 0; px <= w; px += 16) x.lineTo(px, y + Math.sin(px * 0.02 + i) * 3 + Math.sin(px * 0.005 + i * 2) * 6); x.stroke(); }
+    for (let k = 0; k < 6; k++) { const cx = hash2(k, 8) * w, cy = hash2(k, 9) * h; for (let r = 18; r > 2; r -= 3) { x.strokeStyle = `rgba(35,18,6,${0.12})`; x.beginPath(); x.ellipse(cx, cy, r * 2.2, r * 0.7, 0, 0, 6.283); x.stroke(); } }
+  }, rep);
+}
+function stoneTex(rep) {
+  return canvasTex(512, 512, (x, w, h) => {
+    x.fillStyle = '#2a2622'; x.fillRect(0, 0, w, h);
+    const bh = 48; for (let r = 0; r < h / bh; r++) { const off = (r % 2) * 48; for (let c = -1; c < w / 96 + 1; c++) { const v = 38 + hash2(r, c) * 26 | 0; x.fillStyle = `rgb(${v + 6},${v + 2},${v - 4})`; x.fillRect(c * 96 + off + 3, r * bh + 3, 90, bh - 6); for (let k = 0; k < 30; k++) { x.fillStyle = `rgba(0,0,0,${hash2(r * 99 + c, k) * 0.12})`; x.fillRect(c * 96 + off + 3 + hash2(k, r + c) * 88, r * bh + 3 + hash2(c, k + r) * (bh - 8), 3, 2); } } }
+  }, rep);
+}
+function buildWarRoom() {
+  const g = new THREE.Group(); const W = Wt, H = Ht, F = Math.max(4, Math.round(Math.max(W, H) * 0.03)), top = 0.7, rim = 1.4;
+  const wood = new THREE.MeshStandardMaterial({ map: woodTex([4, 1]), roughness: 0.55, metalness: 0.05 });
+  const dark = new THREE.MeshStandardMaterial({ map: woodTex([3, 1]), color: 0x6a5040, roughness: 0.6 });
+  const add = (geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.receiveShadow = true; m.castShadow = true; g.add(m); return m; };
+  // the frame round the model world, with a raised rim and a broad table top beyond it
+  const T = F * 3.5, depth = 6;
+  add(new THREE.BoxGeometry(W + 2 * F, depth, F), dark, W / 2, top - depth / 2, -F / 2); add(new THREE.BoxGeometry(W + 2 * F, depth, F), dark, W / 2, top - depth / 2, H + F / 2);
+  add(new THREE.BoxGeometry(F, depth, H), dark, -F / 2, top - depth / 2, H / 2); add(new THREE.BoxGeometry(F, depth, H), dark, W + F / 2, top - depth / 2, H / 2);
+  const rimM = new THREE.MeshStandardMaterial({ color: 0x8a6a3a, roughness: 0.35, metalness: 0.55 }); // a brass inlay along the inner edge
+  add(new THREE.BoxGeometry(W + 0.6, 0.25, 0.3), rimM, W / 2, top + 0.1, -0.15); add(new THREE.BoxGeometry(W + 0.6, 0.25, 0.3), rimM, W / 2, top + 0.1, H + 0.15);
+  add(new THREE.BoxGeometry(0.3, 0.25, H), rimM, -0.15, top + 0.1, H / 2); add(new THREE.BoxGeometry(0.3, 0.25, H), rimM, W + 0.15, top + 0.1, H / 2);
+  // the broad table top beyond the frame (four boards round a hole the world sits in) and its apron below
+  const OW = W + 2 * F, OH = H + 2 * F, SW = OW + 2 * T, SH = OH + 2 * T;
+  add(new THREE.BoxGeometry(SW, 2, T), wood, W / 2, top - 1.02, -F - T / 2); add(new THREE.BoxGeometry(SW, 2, T), wood, W / 2, top - 1.02, H + F + T / 2);
+  add(new THREE.BoxGeometry(T, 2, OH), wood, -F - T / 2, top - 1.02, H / 2); add(new THREE.BoxGeometry(T, 2, OH), wood, W + F + T / 2, top - 1.02, H / 2);
+  add(new THREE.BoxGeometry(SW, 10, SH), dark, W / 2, top - depth - 5.2, H / 2);
+  // the floor, walls and darkness of the hall
+  const R = Math.max(W, H) * 1.6, floorY = -40;
+  const stoneM = new THREE.MeshStandardMaterial({ map: stoneTex([R / 18, 3]), roughness: 0.95 });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(R * 3, R * 3), new THREE.MeshStandardMaterial({ map: stoneTex([R / 10, R / 10]), roughness: 0.9, color: 0x9a8e80 })); floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, floorY, H / 2); g.add(floor);
+  for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2, wall = new THREE.Mesh(new THREE.PlaneGeometry(R * 2.2, 140), stoneM); wall.position.set(W / 2 + Math.sin(a) * R, floorY + 70, H / 2 + Math.cos(a) * R); wall.rotation.y = a + Math.PI; g.add(wall); }
+  // banners on the walls, in the nations' colours
+  const civs = (G.civs || []).filter(c => c && c.alive !== false).slice(0, 8);
+  civs.forEach((c, i) => { const k = i % 4, a = k * Math.PI / 2, along = ((i >> 2) ? 0.25 : -0.25) * R; const col = c.color ? new THREE.Color(`rgb(${c.color[0]},${c.color[1]},${c.color[2]})`) : new THREE.Color(0x884422); const b = new THREE.Mesh(new THREE.PlaneGeometry(14, 40), new THREE.MeshStandardMaterial({ color: col, roughness: 0.95, side: THREE.DoubleSide })); const nx = Math.sin(a), nz = Math.cos(a); b.position.set(W / 2 + nx * (R - 0.5) + nz * along, floorY + 62, H / 2 + nz * (R - 0.5) - nx * along); b.rotation.y = a + Math.PI; g.add(b); });
+  // candles on the table and braziers by the walls: warm light that flickers
+  const flames = [], lights = [];
+  const flameM = new THREE.MeshBasicMaterial({ color: 0xffb35a });
+  const candle = (x, z) => { const s = Math.max(1.2, F * 0.35); add(new THREE.CylinderGeometry(s * 0.35, s * 0.4, s * 2.4, 10), new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 0.7 }), x, top + s * 1.2, z); const f = new THREE.Mesh(new THREE.SphereGeometry(s * 0.22, 8, 6), flameM); f.scale.set(1, 1.8, 1); f.position.set(x, top + s * 2.75, z); g.add(f); flames.push(f); const L = new THREE.PointLight(0xffa04a, 260, R * 0.9, 1.6); L.position.set(x, top + s * 3.4, z); g.add(L); lights.push(L); };
+  candle(-F - T * 0.3, -F - T * 0.3); candle(W + F + T * 0.3, -F - T * 0.3); candle(-F - T * 0.3, H + F + T * 0.3); candle(W + F + T * 0.3, H + F + T * 0.3);
+  // a few markers and a dagger left on the table
+  const mk = new THREE.MeshStandardMaterial({ color: 0x7a1e18, roughness: 0.4 }); for (let k = 0; k < 5; k++) add(new THREE.ConeGeometry(F * 0.18, F * 0.5, 8), mk, W + F + T * (0.15 + hash2(k, 1) * 0.5), top + F * 0.25, H * (0.2 + hash2(k, 2) * 0.6));
+  const blade = add(new THREE.BoxGeometry(F * 2.2, F * 0.04, F * 0.3), new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 0.9, roughness: 0.25 }), -F - T * 0.45, top + F * 0.05, H * 0.62, 0.4); blade.castShadow = true;
+  add(new THREE.BoxGeometry(F * 0.8, F * 0.14, F * 0.16), new THREE.MeshStandardMaterial({ color: 0x3a2412, roughness: 0.6 }), -F - T * 0.45 - Math.cos(0.4) * F * 1.4, top + F * 0.08, H * 0.62 + Math.sin(0.4) * F * 1.4, 0.4);
+  g.userData = { flames, lights, top };
+  return g;
+}
+const _sky0 = {};
+function setWarRoom(on) {
+  G3.war = !!on; try { localStorage.setItem('genesis.war3d', on ? '1' : '0'); } catch (e) { }
+  if (on && (!warRoom || warRoom.userData.w !== Wt)) { if (warRoom) scene.remove(warRoom); warRoom = buildWarRoom(); warRoom.userData.w = Wt; scene.add(warRoom); }
+  if (warRoom) warRoom.visible = G3.war;
+  sky.visible = !G3.war; if (clouds) clouds.visible = !G3.war;
+  const pad = Math.max(Wt, Ht) * 3; water.scale.set(G3.war ? Wt / (Wt + pad * 2) : 1, 1, G3.war ? Ht / (Ht + pad * 2) : 1); water.position.set(G3.war ? Wt / 2 * (1 - Wt / (Wt + pad * 2)) : 0, 0, G3.war ? Ht / 2 * (1 - Ht / (Ht + pad * 2)) : 0);
+  scene.fog.color.set(G3.war ? 0x120c08 : 0xb4c0c8); scene.background = G3.war ? new THREE.Color(0x0c0806) : null;
+  hemi.color.set(G3.war ? 0x9a8670 : 0xb3c3d4); hemi.groundColor.set(G3.war ? 0x2a1a10 : 0x4a3f2c); hemi.intensity = G3.war ? 0.75 : 1.05;
+  sun.color.set(G3.war ? 0xffd7a8 : 0xffe6c4); sun.intensity = G3.war ? 1.9 : 2.15;
+  waterMat.uniforms.uSkyTop.value.set(G3.war ? 0x2a1e14 : 0x4f6d8c); waterMat.uniforms.uSkyHor.value.set(G3.war ? 0x5a4030 : 0xb4c0c8);
+  const b = document.querySelector('#compass3d [data-war]'); if (b) b.classList.toggle('on', G3.war);
+}
+G3.setWarRoom = setWarRoom;
+function warFrame() {
+  if (!G3.war || !warRoom) return; const { flames, lights } = warRoom.userData;
+  for (let i = 0; i < flames.length; i++) { const f = 0.85 + Math.sin(R.time * 11 + i * 3) * 0.08 + Math.sin(R.time * 23 + i) * 0.05; flames[i].scale.set(f, 1.8 * f, f); lights[i].intensity = 230 * f; }
+}
+
 // ---------- cinematic chronicle camera ----------
 // With the Chronicle Camera on, the view swoops down on the most telling event, lowers towards the horizon and
 // slowly circles it. Between events it rides behind the largest army on the march. Any touch of the map hands
@@ -1214,17 +1307,16 @@ function angTo(a, b, k) { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)
 function cineFrame(dt) {
   if (!UI.chronCam) { CINE.army = -1; return; }
   const now = performance.now(); if (now - CINE.userT < 6000) return;
-  const k = 1 - Math.pow(0.5, dt); tiltAdj += (0.28 - tiltAdj) * k * 0.5;
-  if (now < CINE.until) { yaw += dt * 0.09; return; }
+  const k = 1 - Math.pow(0.5, dt); tiltAdj += (0.22 - tiltAdj) * k * 0.3;
+  if (now < CINE.until) { yaw += dt * 0.025; return; }
   // follow an army on the march
   let u = CINE.army >= 0 ? G.units.find(v => v.id === CINE.army && !v.dead && v.state === 'move') : null;
   if (!u || now - CINE.armyT > 25000) {
     let best = null, bs = 0; for (const v of G.units) if (v.type === 'army' && !v.dead && v.state === 'move' && v.id !== CINE.army && v.soldiers > bs) { bs = v.soldiers; best = v; }
-    if (best) { u = best; CINE.army = best.id; CINE.armyT = now; } else { CINE.army = -1; yaw += dt * 0.04; return; }
+    if (best) { u = best; CINE.army = best.id; CINE.armyT = now; } else { CINE.army = -1; return; }
   }
   const a = R.alpha != null ? R.alpha : 1, px = u.ox + (u.x - u.ox) * a + 0.5, py = u.oy + (u.y - u.oy) * a + 0.5;
   R.fly = { x: px, y: py, z: 32 };
-  const hd = UH.get(u.id); if (hd !== undefined) yaw = angTo(yaw, Math.atan2(-Math.cos(hd), -Math.sin(hd)) + 0.5, k * 0.25); // ride behind and a little to the side
 }
 
 // ---------- labels ----------
@@ -1317,19 +1409,21 @@ function install() {
   window.addEventListener('keydown', e => { if ('wasd'.includes(e.key) || e.key.startsWith('Arrow')) CINE.userT = performance.now(); }, true);
   // right-drag turns and tilts the map (a right-click without dragging still opens the menu)
   window.addEventListener('mousedown', e => { if (e.target === R.cv && e.button === 2) { rdrag = { x: e.clientX, y: e.clientY, yaw, tilt: tiltAdj, on: false }; UI.orbit = false; } }, true);
-  window.addEventListener('mousemove', e => { if (!rdrag) return; const dx = e.clientX - rdrag.x, dy = e.clientY - rdrag.y; if (!rdrag.on && Math.abs(dx) + Math.abs(dy) > 4) { rdrag.on = true; UI.orbit = true; } if (rdrag.on) { yaw = rdrag.yaw - dx * 0.006; tiltAdj = clamp(rdrag.tilt + dy * 0.004, -0.5, 0.45); } }, true);
+  window.addEventListener('mousemove', e => { if (!rdrag) return; const dx = e.clientX - rdrag.x, dy = e.clientY - rdrag.y; if (!rdrag.on && Math.abs(dx) + Math.abs(dy) > 4) { rdrag.on = true; UI.orbit = true; } if (rdrag.on) { yaw = rdrag.yaw - dx * 0.0035; tiltAdj = clamp(rdrag.tilt + dy * 0.003, -0.5, 0.45); } }, true);
   window.addEventListener('mouseup', e => { if (rdrag && e.button === 2) { rdrag = null; setTimeout(() => { UI.orbit = false; }, 0); } }, true);
   const cp = document.createElement('div'); cp.id = 'compass3d'; cp.title = 'Turn the map: right-drag, or , and . keys. Click the needle to face north again.';
-  cp.innerHTML = '<button data-r="1">⟲</button><b><i></i></b><button data-r="-1">⟳</button>';
+  cp.innerHTML = '<button data-r="1">⟲</button><b><i></i></b><button data-r="-1">⟳</button><button data-war title="War room: the world on a war table (G)">🏰</button>';
   cp.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:86px;display:flex;align-items:center;gap:6px;z-index:5;background:rgba(14,16,20,.72);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:3px 6px;user-select:none';
   document.body.appendChild(cp);
-  const st = document.createElement('style'); st.textContent = '#compass3d button{background:none;border:0;color:#e8e2d4;font-size:16px;cursor:pointer;padding:2px 4px}#compass3d button:hover{color:#ffd88a}#compass3d b{width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.3);position:relative;cursor:pointer;display:block}#compass3d i{position:absolute;left:50%;top:3px;width:0;height:0;margin-left:-4px;border:4px solid transparent;border-bottom:9px solid #e0605a;border-top:0}#compass3d i:after{content:"";position:absolute;left:-4px;top:9px;border:4px solid transparent;border-top:9px solid #ddd;border-bottom:0}body.nopanels #compass3d{display:none}';
+  const st = document.createElement('style'); st.textContent = '#compass3d button{background:none;border:0;color:#e8e2d4;font-size:16px;cursor:pointer;padding:2px 4px}#compass3d button:hover{color:#ffd88a}#compass3d button.on{color:#ffc35a;text-shadow:0 0 6px #ff9a30}#compass3d b{width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.3);position:relative;cursor:pointer;display:block}#compass3d i{position:absolute;left:50%;top:3px;width:0;height:0;margin-left:-4px;border:4px solid transparent;border-bottom:9px solid #e0605a;border-top:0}#compass3d i:after{content:"";position:absolute;left:-4px;top:9px;border:4px solid transparent;border-top:9px solid #ddd;border-bottom:0}body.nopanels #compass3d{display:none}';
   document.head.appendChild(st);
-  let spin = 0; cp.querySelectorAll('button').forEach(b => { b.onmousedown = () => { spin = +b.dataset.r; CINE.userT = performance.now(); }; }); window.addEventListener('mouseup', () => { spin = 0; });
+  let spin = 0; cp.querySelector('[data-war]').onclick = () => setWarRoom(!G3.war);
+  window.addEventListener('keydown', e => { if ((e.key === 'g' || e.key === 'G') && e.target.tagName !== 'INPUT' && !e.ctrlKey && !e.metaKey) setWarRoom(!G3.war); });
+  cp.querySelectorAll('button[data-r]').forEach(b => { b.onmousedown = () => { spin = +b.dataset.r; CINE.userT = performance.now(); }; }); window.addEventListener('mouseup', () => { spin = 0; });
   cp.querySelector('b').onclick = () => { yaw = 0; tiltAdj = 0; };
-  G3._spin = dt => { if (spin) yaw += spin * dt * 1.4; const needle = cp.querySelector('b'); needle.style.transform = `rotate(${yaw}rad)`; };
+  G3._spin = dt => { if (spin) yaw += spin * dt * 0.7; const needle = cp.querySelector('b'); needle.style.transform = `rotate(${yaw}rad)`; };
   window.addEventListener('mousedown', e => { if (e.target !== R.cv) return; if (e.button === 1 || (e.button === 0 && e.altKey)) { orb = { x: e.clientX, y: e.clientY, yaw, tilt: tiltAdj }; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  window.addEventListener('mousemove', e => { if (!orb) return; yaw = orb.yaw - (e.clientX - orb.x) * 0.006; tiltAdj = clamp(orb.tilt + (e.clientY - orb.y) * 0.004, -0.5, 0.45); e.stopImmediatePropagation(); }, true);
+  window.addEventListener('mousemove', e => { if (!orb) return; yaw = orb.yaw - (e.clientX - orb.x) * 0.0035; tiltAdj = clamp(orb.tilt + (e.clientY - orb.y) * 0.003, -0.5, 0.45); e.stopImmediatePropagation(); }, true);
   window.addEventListener('mouseup', e => { if (orb) { orb = null; e.stopImmediatePropagation(); } }, true);
   window.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === ',' || e.key === '<') yaw += 0.25; else if (e.key === '.' || e.key === '>') yaw -= 0.25; else if (e.key === 'Home') { yaw = 0; tiltAdj = 0; } });
 }
@@ -1340,6 +1434,8 @@ function setupWorld() {
   if (!houses) { buildCityMeshes(); buildUnitMeshes(); buildFieldMeshes(); }
   if (clouds) { scene.remove(clouds); clouds.geometry.dispose(); } buildClouds(); grassMask = null; updateGrassMask(); buildGrass();
   G3.world = M; lastCityT = -1e9;
+  if (warRoom) { scene.remove(warRoom); warRoom = null; }
+  let wr = false; try { wr = localStorage.getItem('genesis.war3d') === '1'; } catch (e) { } setWarRoom(wr);
 }
 // automatic quality: if frames come too slowly for a few seconds, draw fewer pixels, then softer shadows
 let _qT = 0, _qN = 0, _qSum = 0, _qLevel = 0;
@@ -1366,7 +1462,7 @@ function frame3d(dt) {
   if (now - lastCityT > 900) { const force = lastCityT < 0; lastCityT = now; const rebuilt = T('cities', () => updateCities(force)); T('walls', () => updateNationalWalls()); if (rebuilt || fortKey() !== _fortKey) T('forts', updateForts); if ((rebuilt || ((G.month / 3) | 0) !== _fieldMonth) && (force || now - _fieldT > 2500)) { _fieldMonth = (G.month / 3) | 0; _fieldT = now; T('fields', updateFields); } }
   T('units', updateUnits); T('selection', updateSelection);
   waterMat.uniforms.uTime.value = R.time;
-  cineFrame(dt); if (G3._spin) G3._spin(dt);
+  cineFrame(dt); if (G3._spin) G3._spin(dt); warFrame();
   syncCamera();
   updateClouds(dt, G3.zoomT || 0); updateGrass();
   fields.visible = worksM.visible = derricks.visible = (G3.zoomT || 0) > 0.2;
@@ -1394,6 +1490,7 @@ G3.enable = function () {
     c.setTransform(1, 0, 0, 1, 0, 0);
   };
   G3.drawWorld2D = origDraw;
+  const mz0 = window.minZoom; window.minZoom = () => mz0() * (G3.war ? 0.42 : 1); // in the war room you can step back from the table
   const s2w0 = window.s2w, w2s0 = window.w2s, ready = () => G3.world === M && Hs && camera;
   window.s2w = (sx, sy) => ready() ? pickGround(sx, sy) : s2w0(sx, sy);
   window.w2s = (x, y) => { if (!ready()) return w2s0(x, y); tmpV.set(x, hAt(x, y), y).project(camera); return [(tmpV.x * 0.5 + 0.5) * window.innerWidth, (-tmpV.y * 0.5 + 0.5) * window.innerHeight]; };
@@ -1403,5 +1500,12 @@ G3.enable = function () {
 };
 G3.stats = () => ({ wagons: wagons && wagons.count, folk: folk && folk.count, walls: wallsM && wallsM.count, nwalls: nwallM && nwallM.count, forts: fortBase && fortBase.count, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, houses: houses && houses.count, trees: trees && trees.reduce((s, t) => s + t.count, 0), soldiers: soldiers && soldiers.count });
 G3.prof = () => { const t = {}; const time = (k, f) => { const a = performance.now(); f(); t[k] = +(performance.now() - a).toFixed(1); }; time('overlay', () => drawTerritory(true)); time('overlayBuild', () => { R.ovDirty = true; R._ovFull = true; buildOverlay(Infinity); while (R._ovJob) buildOverlay(Infinity); }); time('cities', () => updateCities(true)); time('citySig', () => citySig()); time('compose', () => { _ovKey = ''; drawTerritory(); }); time('fields', updateFields); time('units', updateUnits); time('trees', buildTrees); time('terrain16x16', () => { buildHeights([40, 40, 56, 56]); fillTerrain(40, 40, 56, 56); }); return t; };
+G3.grab = (down, sx, sy) => {
+  if (!ready3()) return;
+  if (!down.g0) { syncCamera(); const r = rayFromScreen(down.x, down.y); if (r.direction.y > -0.05) return; down.g0 = pickGround(down.x, down.y); }
+  syncCamera(); const r = rayFromScreen(sx, sy); if (r.direction.y > -0.05) return; // too close to the horizon to grab
+  const g = pickGround(sx, sy), lim = 4 + 60 / R.cam.z;
+  R.cam.x += clamp(down.g0[0] - g[0], -lim, lim); R.cam.y += clamp(down.g0[1] - g[1], -lim, lim); syncCamera();
+};
 G3.setView = (y, t) => { yaw = y; tiltAdj = t; }; G3.getYaw = () => yaw;
 G3.dbg = () => ({ wards: wards && wards.filter(w => w.visible).length, beam: selBeam && selBeam.visible, prog: renderer.info.programs.length });

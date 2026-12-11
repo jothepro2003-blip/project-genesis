@@ -83,3 +83,11 @@ User feedback after round 4: a huge improvement overall. They wanted swaying gra
 - Turning the map: right-drag (a right-click still opens the menu), plus a compass widget (⟲ ⟳, click the needle to face north) and the , . keys.
 - ASSETS.md lists the models the user's designer could make (.glb, Y-up, +Z forward, low poly, a "team" material for nation colour).
 Still code-built: soldiers (capsules), aircraft (drawn in 2D), wagons.
+
+## 3D round 6: getting around, trees, war room (2026-12-11)
+Feedback: the camera was too spinny; dragging only made sense facing north; they doubted the grass; trees lacked texture; clouds praised. New idea: the whole world as a war table in a war room (Game of Thrones style). Done:
+- Grab-the-ground dragging (like Google Earth): the spot you press stays under the cursor whatever way the view faces. WASD/arrows move the way the view faces.
+- Calmer camera: slower turning; the Chronicle Camera circles slowly and no longer swings round behind armies.
+- Grass shows from a middle zoom over a wider area, taller and clearer; none on rivers.
+- Trees: tiered firs, clumped broadleaf crowns, leaf texture, shading deep in the crown, small bumps.
+- War Room view (🏰 button by the compass, or G): the world sits in a carved oak frame with a brass edge on a great table, with candles, markers and a dagger, in a dark stone hall with nation banners. The sea ends at the frame; you can zoom out further to see the room. The choice is remembered.

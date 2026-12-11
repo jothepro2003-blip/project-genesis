@@ -23,6 +23,20 @@ const { chromium } = require('playwright'); const path = require('path');
   await p.mouse.click(sel[0], sel[1]); await p.waitForTimeout(300);
   ok('click selects a city on the turned map', await p.evaluate(() => !!(R.sel && R.sel.type === 'city')), {});
   await p.screenshot({ path: '/home/user/shots3d/cam_ui.png' });
+  // grab-the-ground panning on a turned, tilted view: the spot pressed stays under the cursor
+  await p.evaluate(() => { G3.setView(2.2, 0.2); const c = G.cities[2]; R.cam.x = c.x; R.cam.y = c.y; R.cam.z = 24; select(null); });
+  await p.waitForTimeout(400);
+  const g0 = await p.evaluate(() => s2w(800, 500));
+  await p.mouse.move(800, 500); await p.mouse.down(); for (let i = 1; i <= 12; i++) await p.mouse.move(800 - i * 10, 500 - i * 12); await p.mouse.up();
+  await p.waitForTimeout(200);
+  const g1 = await p.evaluate(() => s2w(680, 356));
+  ok('dragging keeps the grabbed spot under the cursor on a turned map', Math.hypot(g1[0] - g0[0], g1[1] - g0[1]) < 0.35, { g0, g1 });
+  // W moves the way the view faces
+  const before = await p.evaluate(() => [R.cam.x, R.cam.y, G3.getYaw()]);
+  await p.keyboard.down('w'); await p.waitForTimeout(400); await p.keyboard.up('w');
+  const after = await p.evaluate(() => [R.cam.x, R.cam.y]);
+  const fx = -Math.sin(before[2]), fy = -Math.cos(before[2]), mx = after[0] - before[0], my = after[1] - before[1];
+  ok('W moves forward in the direction the view faces', (mx * fx + my * fy) / Math.hypot(mx, my) > 0.95, { mx, my, fx, fy });
   // chronicle camera: films an event close up
   await p.evaluate(() => { $('#btnCam').click(); });
   await p.waitForTimeout(6500); // past the "touched the map" pause

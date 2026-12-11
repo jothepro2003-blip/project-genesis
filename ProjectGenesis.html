@@ -8976,7 +8976,7 @@ function initInput() {
       const dx = e.clientX - down.x, dy = e.clientY - down.y;
       if (Math.abs(dx) + Math.abs(dy) > 4) down.moved = true;
       if (painting) { if (performance.now() - lastPaint > 45) paint(e); }
-      else if (down.moved && !UI.orbit && (UI.tool === 'inspect' || down.b !== 0 || t.t !== 'brush')) { R.cam.x = down.cx - dx / R.cam.z; R.cam.y = down.cy - dy / R.cam.z; clampCam(); }
+      else if (down.moved && !UI.orbit && (UI.tool === 'inspect' || down.b !== 0 || t.t !== 'brush')) { if (window.G3 && G3.on && G3.grab) G3.grab(down, e.clientX, e.clientY); else { R.cam.x = down.cx - dx / R.cam.z; R.cam.y = down.cy - dy / R.cam.z; } clampCam(); }
     }
     if (e.target === cv && !down) UI._hoverE = { clientX: e.clientX, clientY: e.clientY }; else if (e.target !== cv) { UI._hoverE = null; $('#tip').style.display = 'none'; R.hoverPin = null; R.hover = null; }
   });
@@ -9019,7 +9019,8 @@ function initInput() {
 }
 function panKeys(dt) {
   const k = UI.keys; if (!k || UI.modal) return; const s = 600 * dt / R.cam.z;
-  if (k.a || k.arrowleft) R.cam.x -= s; if (k.d || k.arrowright) R.cam.x += s; if (k.w || k.arrowup) R.cam.y -= s; if (k.s || k.arrowdown) R.cam.y += s;
+  const mx = (k.d || k.arrowright ? 1 : 0) - (k.a || k.arrowleft ? 1 : 0), my = (k.s || k.arrowdown ? 1 : 0) - (k.w || k.arrowup ? 1 : 0);
+  if (mx || my) { const yw = window.G3 && G3.on && G3.getYaw ? G3.getYaw() : 0, c = Math.cos(yw), sn = Math.sin(yw); R.cam.x += (mx * c + my * sn) * s; R.cam.y += (-mx * sn + my * c) * s; } // keys move the way the view faces
   if (k.a || k.d || k.w || k.s || k.arrowleft || k.arrowright || k.arrowup || k.arrowdown) { R.fly = null; clampCam(); }
 }
 function clickMap(sx, sy) {
