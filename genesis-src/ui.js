@@ -242,6 +242,7 @@ function initUI() {
   if (typeof initAudioUI === 'function') initAudioUI();
   initLegend();
   // delegation
+  document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.fold) (UI.folds || (UI.folds = {}))[d.dataset.fold] = d.open; }, true);
   document.body.addEventListener('click', e => { const a = e.target.closest('[data-act]'); if (a) { e.stopPropagation(); doAct(a.dataset.act, e); } });
   $('#side').addEventListener('mouseenter', () => UI.overPanel = true); $('#side').addEventListener('mouseleave', () => UI.overPanel = false);
   // top actions

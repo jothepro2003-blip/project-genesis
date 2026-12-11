@@ -4,6 +4,7 @@
 // clicks, powers and brushes land on the 3D ground.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const G3 = { on: false };
 window.G3 = G3;
@@ -450,8 +451,12 @@ function buildWater() {
       void main(){
         // past the map's edge the sea deepens gradually into open ocean, so the world has no hard box
         vec2 uv = vW.xz/uSize; float dout = max(max(-vW.x, vW.x - uSize.x), max(-vW.z, vW.z - uSize.y));
-        float inside = 1.0 - smoothstep(0.0, 14.0, dout);
-        float depth = mix(1.0, texture2D(uDepth, clamp(uv, 0.0, 1.0)).r, inside);
+        // dout is negative inside the map: the last few tiles of open water already deepen towards the ocean,
+        // so the border has no shallow rim and no seam where the seabed ends
+        float inside = 1.0 - smoothstep(0.0, 3.0, dout);
+        float d0 = texture2D(uDepth, clamp(uv, 0.0, 1.0)).r;
+        d0 = mix(d0, 1.0, smoothstep(-10.0, 1.0, dout) * smoothstep(0.02, 0.12, d0));
+        float depth = mix(1.0, d0, inside);
         float camD = length(cameraPosition - vW);
         vec2 sl = waveSlope(vW.xz, camD);
         // fine chop close up
@@ -484,7 +489,7 @@ function buildWater() {
         foam = max(foam*inside, cap*0.6);
         col = mix(col, vec3(0.82,0.86,0.86), foam*0.85);
         float a = mix(0.8, 0.97, smoothstep(0.0, 0.25, depth));
-        gl_FragColor = vec4(col, max(mix(a, 1.0, smoothstep(0.0, 4.0, dout)), foam));
+        gl_FragColor = vec4(col, max(mix(a, 1.0, smoothstep(-6.0, 0.0, dout)), foam));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -1386,8 +1391,6 @@ function buildWarRoom() {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(R * 3, R * 3), new THREE.MeshStandardMaterial({ map: stoneTex([R / 10, R / 10]), roughness: 0.9, color: 0xe6dccc })); floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, floorY, H / 2); g.add(floor);
   for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2, wall = new THREE.Mesh(new THREE.PlaneGeometry(R * 2.2, 140), stoneM); wall.position.set(W / 2 + Math.sin(a) * R, floorY + 70, H / 2 + Math.cos(a) * R); wall.rotation.y = a + Math.PI; g.add(wall); }
   // soft daylight filling the hall (part of the room, so it only lights things while the war room is shown)
-  g.add(new THREE.AmbientLight(0xfff0dc, 0.85));
-  const fill = new THREE.DirectionalLight(0xdce6f0, 0.9); fill.position.set(W / 2 - R * 0.6, floorY + 300, H / 2 + R * 0.4); fill.target.position.set(W / 2, floorY, H / 2); g.add(fill); g.add(fill.target);
   // tall windows let daylight into the hall, so it reads as a grand room, not a cellar
   const winM = new THREE.MeshBasicMaterial({ color: 0xdfe8f2, fog: false });
   for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2, nx = Math.sin(a), nz = Math.cos(a); for (const t of [-0.55, 0, 0.55]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(10, 46), winM); w.position.set(W / 2 + nx * (R - 0.8) + nz * t * R, floorY + 92, H / 2 + nz * (R - 0.8) - nx * t * R); w.rotation.y = a + Math.PI; g.add(w); } }
@@ -1406,22 +1409,66 @@ function buildWarRoom() {
   g.userData = { flames, lights, top };
   return g;
 }
+// The designer's war room: a hall, the table (its opening is fitted round the map) and props. Loaded the first
+// time the war room is opened. Parts are merged by material so the whole room is a few dozen draws. The room
+// lights itself (a soft glow in its own materials) so it can be bright while the map keeps its normal light.
+const roomGLB = { want: false, hall: null, table: null, props: null };
+function loadRoom() {
+  if (roomGLB.want || location.protocol === 'file:') return; roomGLB.want = true;
+  for (const k of ['hall', 'table', 'props']) _gltf.load(ASSET_BASE + 'room_' + k + '.glb', g => { roomGLB[k] = g.scene; if (roomGLB.hall && roomGLB.table && roomGLB.props && G3.war) { if (warRoom) scene.remove(warRoom); warRoom = null; setWarRoom(true); } }, undefined, () => { G3.assets.failed.push('room_' + k); });
+}
+function mergeByMaterial(root, xf) { // -> [{ mat, geo }] one merged geometry per material (team materials kept apart)
+  root.updateMatrixWorld(true); const by = new Map();
+  root.traverse(o => { if (!o.isMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material; const key = m.uuid;
+    const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld); geo.applyMatrix4(xf);
+    for (const a of Object.keys(geo.attributes)) if (a !== 'position' && a !== 'normal' && !(a === 'uv' && m.map)) geo.deleteAttribute(a);
+    const g2 = geo.index ? geo.toNonIndexed() : geo; if (!g2.attributes.normal) g2.computeVertexNormals();
+    if (!by.has(key)) by.set(key, { m, geos: [] }); by.get(key).geos.push(g2); });
+  return [...by.values()].map(({ m, geos }) => ({ m, geo: mergeGeometries(geos) }));
+}
+function buildWarRoomGLB() {
+  const g = new THREE.Group(), W = Wt, H = Ht, k = W, top = 0.7, floorY = top - 0.5 * k;
+  const civs = (G.civs || []).filter(c => c && c.alive !== false); let teamN = 0;
+  const flamePos = [];
+  const add = (root, xf) => { for (const { m, geo } of mergeByMaterial(root, xf)) {
+    const name = (m.name || '').toLowerCase(), col = m.color ? m.color.clone() : new THREE.Color(0xaaaaaa);
+    const mat = new THREE.MeshStandardMaterial({ color: col, roughness: m.roughness != null ? m.roughness : 0.8, metalness: m.metalness || 0, map: m.map || null, side: m.side });
+    if (name === 'team') { const c = civs[teamN++ % Math.max(1, civs.length)]; if (c && c.color) mat.color.setRGB(lin(c.color[0]), lin(c.color[1]), lin(c.color[2])); mat.side = THREE.DoubleSide; }
+    if (name === 'window') { mat.emissive.set(0xfff2dc); mat.emissiveIntensity = 1.3; }
+    else if (name === 'flame') { mat.emissive.set(0xffb050); mat.emissiveIntensity = 2.5; geo.computeBoundingBox(); }
+    else { mat.emissive.copy(mat.color); mat.emissiveIntensity = 0.32; } // the room's own soft daylight
+    const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; g.add(mesh);
+    if (name === 'flame') g.userData.flameMat = mat;
+  } };
+  const xfRoom = new THREE.Matrix4().compose(new THREE.Vector3(W / 2, floorY, H / 2), new THREE.Quaternion(), new THREE.Vector3(k, k, k));
+  const xfTable = new THREE.Matrix4().compose(new THREE.Vector3(W / 2, top, H / 2), new THREE.Quaternion(), new THREE.Vector3(k, k, (H / 0.66)));
+  add(roomGLB.hall, xfRoom); add(roomGLB.table, xfTable); add(roomGLB.props, xfRoom);
+  // warm candle light at the four table candlesticks
+  const lights = [];
+  for (const [x, z] of [[-0.7, -0.53], [0.7, -0.53], [-0.7, 0.53], [0.7, 0.53]]) { const L = new THREE.PointLight(0xffa04a, 260, k * 1.2, 1.6); L.position.set(W / 2 + x * k, floorY + 0.75 * k, H / 2 + z * k); g.add(L); lights.push(L); }
+  g.userData.flames = []; g.userData.lights = lights; g.userData.top = top; g.userData.glb = true;
+  return g;
+}
 const _sky0 = {};
 function setWarRoom(on) {
   G3.war = !!on; try { localStorage.setItem('genesis.war3d', on ? '1' : '0'); } catch (e) { }
-  if (on && (!warRoom || warRoom.userData.w !== Wt)) { if (warRoom) scene.remove(warRoom); warRoom = buildWarRoom(); warRoom.userData.w = Wt; scene.add(warRoom); }
+  if (on) loadRoom();
+  const glbReady = roomGLB.hall && roomGLB.table && roomGLB.props;
+  if (on && (!warRoom || warRoom.userData.w !== Wt || (glbReady && !warRoom.userData.glb))) { if (warRoom) scene.remove(warRoom); warRoom = glbReady ? buildWarRoomGLB() : buildWarRoom(); warRoom.userData.w = Wt; scene.add(warRoom); }
+  camera.far = G3.war ? 8000 : 2000; camera.near = G3.war ? 0.3 : 0.1; camera.updateProjectionMatrix();
   if (warRoom) warRoom.visible = G3.war;
   sky.visible = !G3.war; if (farLands) farLands.visible = !G3.war;
   const pad = Math.max(Wt, Ht) * 3; water.scale.set(G3.war ? Wt / (Wt + pad * 2) : 1, 1, G3.war ? Ht / (Ht + pad * 2) : 1); water.position.set(G3.war ? Wt / 2 * (1 - Wt / (Wt + pad * 2)) : 0, 0, G3.war ? Ht / 2 * (1 - Ht / (Ht + pad * 2)) : 0);
   scene.fog.color.set(G3.war ? 0x6a5a48 : 0xb4c0c8); scene.background = G3.war ? new THREE.Color(0x4a3e32) : null;
-  hemi.color.set(G3.war ? 0xc8b49a : 0xb3c3d4); hemi.groundColor.set(G3.war ? 0x5a4632 : 0x4a3f2c); hemi.intensity = G3.war ? 1.15 : 1.05;
-  sun.color.set(G3.war ? 0xffe2b8 : 0xffe6c4); sun.intensity = G3.war ? 2.1 : 2.15;
+  hemi.color.set(G3.war ? 0xa89478 : 0xb3c3d4); hemi.groundColor.set(G3.war ? 0x2e2014 : 0x4a3f2c); hemi.intensity = G3.war ? 0.8 : 1.05;
+  sun.color.set(G3.war ? 0xffd9ae : 0xffe6c4); sun.intensity = G3.war ? 1.9 : 2.15;
   waterMat.uniforms.uSkyTop.value.set(G3.war ? 0x3e5068 : 0x4f6d8c); waterMat.uniforms.uSkyHor.value.set(G3.war ? 0x8a7660 : 0xb4c0c8);
   const b = document.querySelector('#compass3d [data-war]'); if (b) b.classList.toggle('on', G3.war);
 }
-G3.setWarRoom = setWarRoom;
+G3.setWarRoom = setWarRoom; G3.warRoomGLB = () => !!(warRoom && warRoom.userData.glb);
 function warFrame() {
-  if (!G3.war || !warRoom) return; const { flames, lights } = warRoom.userData;
+  if (!G3.war || !warRoom) return; const { flames, lights, flameMat } = warRoom.userData;
+  if (flameMat) { flameMat.emissiveIntensity = 2.3 + Math.sin(R.time * 11) * 0.25 + Math.sin(R.time * 23) * 0.15; for (let i = 0; i < lights.length; i++) lights[i].intensity = 230 * (0.88 + Math.sin(R.time * 11 + i * 3) * 0.08); return; }
   for (let i = 0; i < flames.length; i++) { const f = 0.85 + Math.sin(R.time * 11 + i * 3) * 0.08 + Math.sin(R.time * 23 + i) * 0.05; flames[i].scale.set(f, 1.8 * f, f); lights[i].intensity = 230 * f; }
 }
 
@@ -1460,7 +1507,8 @@ function updateLabels() {
   // nation names, big, at the capital, when zoomed out
   const me = G.patron >= 0 && G.civs[G.patron] && G.civs[G.patron].alive ? G.patron : -1;
   // nation names at the middle of each realm; yours is marked and stays readable when zoomed in
-  for (const L of (G3.nations || []).slice().sort((a, b) => (b.civ === me) - (a.civ === me) || b.n - a.n)) { const civ = G.civs[L.civ]; if (!civ || !civ.alive || L.n < 6) continue; if (z >= 14 && L.civ !== me) continue; if (z >= 24) continue; cands.push({ x: L.x, y: L.y, h: 1.2, t: (L.civ === me ? '★ ' : '') + civ.name, cls: 'nation' + (L.civ === me ? ' mine' : '') + (z >= 14 ? ' small' : ''), col: civ.colorStr }); }
+  for (const L of (G3.nations || []).slice().sort((a, b) => (b.civ === me) - (a.civ === me) || b.n - a.n)) { const civ = G.civs[L.civ]; if (!civ || !civ.alive || L.n < 6) continue; if (z >= 14 && L.civ !== me) continue; if (z >= 24) continue; const foe = me >= 0 && L.civ !== me && atWar(me, L.civ), rv = G.gods && G.gods.rival && !G.gods.rival.gone && G.gods.rival.chosen === L.civ && L.civ !== me;
+    cands.push({ x: L.x, y: L.y, h: 1.2, t: (L.civ === me ? '★ ' : foe ? '⚔ ' : rv ? '👁 ' : '') + civ.name, cls: 'nation' + (L.civ === me ? ' mine' : foe ? ' foe' : rv ? ' rv' : '') + (z >= 14 ? ' small' : ''), col: civ.colorStr }); }
   // cities: name, people (number and pips), siege and war marks; your own cities show from further out
   if (showCities) for (const c of G.cities) {
     const civ = G.civs[c.civ], mine = c.civ === me, war = civ && civ._atWar;

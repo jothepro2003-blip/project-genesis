@@ -1,0 +1,69 @@
+# Project Genesis: ideas and agenda
+
+Everything we have talked about but not built yet lives here, so nothing goes missing. When you ask "what do we do next?", the answer comes from this file. Each round, finished items move to GOAL.md and new ideas get added here.
+
+Marks: ★ = you love it · ? = maybe, decide later · (designer) = needs models from the designer.
+
+---
+
+## Tonight (2026-12-11): done
+1. ✔ **War Room:** the designer's hall, table and props are in the game (they load the first time you open the War Room; the code-built room stays as the fallback).
+2. ✔ **War Room:** the map on the table is back to normal brightness; the room lights itself, so it stays bright.
+3. ✔ **Map edge:** the last tiles of open water deepen into the ocean, so there is no shallow rim and no straight line at the border. (A tiny white fleck can still show where a coast runs into the very edge.)
+4. ✔ **God panel:** a new ⚔️ Friends & Foes box near the top: the rival's people (👁️ RIVAL), every nation at war with your people and whether you are winning, your allies, and the nations that worship the rival. Long explanations (how to win, where belief comes from, the steward, how to play, older rival deeds, recent losses) are now folded away; click ▸ to open, and the panel remembers. On the 3D map, enemy nations' names glow red with ⚔, the rival's people violet with 👁.
+5. ✔ This file.
+
+## Tomorrow's agenda
+1. **Remove outposts** (the Outpost power and the forts it raises).
+2. **Remove national walls** (towns keep their own walls).
+3. **Towns from the designer's models:** huts → timber → stone → brick → apartments → skyscrapers by age; castles, cathedrals, temples and factories as landmarks; the designer's walls and towers ring the town by its Fortify level.
+4. **Neighbouring towns merge into one city mass** (looks only; the simulation stays the same).
+5. Start **day and night** (see below).
+
+---
+
+## Big ideas
+
+### ★ Day and night, with city lights
+Every few minutes the world turns to night. Cities glow by population: a big city is a bright blaze, a village a few sparks. You can see where the people are at a glance, and burning cities under siege glow red. The sea darkens and the moon reflects on it.
+
+### ★ Seasons
+Snow creeps down from the mountains in winter, trees turn orange in autumn, fields go green → gold → brown. Ties into famine and winter campaigns.
+
+### ★ Cities that show how they're doing
+A thriving city grows spires, markets and monuments; a starving one looks run-down (empty fields, smoke, broken roofs); a sacked city has burned districts; a fallen one becomes ruins. The long-term goal: zoom into one city and actually look around it (streets, landmarks, walls), not a cramped heap of houses.
+
+### Cities that grow into one mass (the Agar.io idea, looks only)
+Each city is a patch of town that grows with its population. Neighbouring cities of the same nation grow into each other and form one continuous city mass, so the map shows a few great cities instead of hundreds of dots. (The game-mechanic version, where cities actually merge, was set aside: it would mean less to fight over and a huge rewrite.)
+
+### War leaves scars
+Scorched battlefields, burned districts, and ruins of razed cities that stay on the map for centuries. The map tells the world's history.
+
+### ? Time-lapse at the end of a game
+Watch the whole world, from the first tribes to the end, in about 60 seconds. Good for sharing.
+
+### A round world edge with life beyond it
+The playable world fades into the sea and into out-of-reach lands; on the bigger settings, things seem to happen out there (ships, smoke, lights).
+
+---
+
+## Cleanup (after the next few patches)
+- Go through the whole game together and **remove what nobody notices**. There is a lot to read.
+- **The God panel** is the worst offender: too long, too dense. Shorter, grouped, with the important things (your enemies, your belief, what you can do now) on top.
+- Fewer numbers on screen; every number shown must matter.
+
+## Looks
+- **The designer's models still to put in:** houses (hut, timber, stone, brick, apartment), landmarks (castle, cathedral, temple, factory, skyscraper), towers and walls (stone, brick, concrete), resources (mine, quarry, lumber camp, windmill, oil well), carts (horse, ox, wagon), walker, truck, aircraft (biplane, fighter, bomber, jet, helicopter, airship), trees (pine, oak, palm, jungle), rocks.
+- Propellers and rotors spin (the designer named them `spin`).
+- The 3D look is less unified than the 2D look right now; it should come together as the designer's models replace the code-built shapes.
+- Ultra graphics can keep growing: more grass, better water, more detail up close.
+
+## Game
+- City defences with levels, "like Clash of Clans" (partly done with Fortify ranks; revisit once walls are rethought).
+- The player's own attacks feel weak (from an earlier play test).
+- Clash-of-Clans-style start: choose where your first cities go (from Round 5 notes; on hold).
+- Belief and late-game power still want tuning now and then.
+
+## Designer
+- **Sent:** the War Room (arrived 2026-12-11).
+- **Next to ask for:** ruins and burned houses (for war scars and fallen cities); market stalls, spires and monuments (for thriving cities); winter versions of trees (or we tint them in code); night-time window glow on houses (a material named `window`).

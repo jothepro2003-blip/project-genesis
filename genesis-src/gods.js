@@ -1076,10 +1076,12 @@ function rivalDeedsHtml(r) {
   const D = diffOf();
   let s = `<div class="rs" style="margin-top:6px"><b>Rival’s deeds</b> · ${D.icon} ${D.n}: it earns ${D.edge === 1 ? 'as much belief as' : Math.round((D.edge - 1) * 100) + '% more belief than'} you${r.income != null ? ` (now +${Math.round(r.income)}/yr)` : ''}. Belief spent: ${r.spentAll || 0}</div>`;
   const sp = Object.entries(r.spent || {}).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  if (sp.length) s += `<div class="rs dim">${sp.map(([k, v]) => `${esc(POWER_NAME[k] || powerLabel(k))} ${v}`).join(' · ')}</div>`;
-  s += `<div class="ract">`;
-  for (const a of r.acts.slice(-12).reverse()) s += `<div class="dev"${a.id != null ? ` data-act="log:${a.id}" title="Click to see where"` : ''}>${a.id != null ? '📍' : '🧿'} ${a.y}: ${esc(a.t.replace(/^👁️ /, ''))}${a.c ? ` <small class="dim">✨${a.c}</small>` : ''}</div>`;
-  return s + `</div>`;
+  const spH = sp.length ? `<div class="rs dim">Spent on: ${sp.map(([k, v]) => `${esc(POWER_NAME[k] || powerLabel(k))} ${v}`).join(' · ')}</div>` : '';
+  const row = a => `<div class="dev"${a.id != null ? ` data-act="log:${a.id}" title="Click to see where"` : ''}>${a.id != null ? '📍' : '🧿'} ${a.y}: ${esc(a.t.replace(/^👁️ /, ''))}${a.c ? ` <small class="dim">✨${a.c}</small>` : ''}</div>`;
+  const acts = r.acts.slice(-12).reverse();
+  s += `<div class="ract">${acts.slice(0, 4).map(row).join('')}</div>`;
+  if (acts.length > 4 || spH) s += fold('rdeeds', acts.length > 4 ? `${acts.length - 4} older deeds, and what it spent on` : 'What it spent on', spH + `<div class="ract">${acts.slice(4).map(row).join('')}</div>`);
+  return s;
 }
 function godsPanelHtml() {
   ensureGods();
@@ -1090,7 +1092,7 @@ function godsPanelHtml() {
   if (gs.outcome && gs.outcome.goal !== 'none') s += `<div class="card ${gs.outcome.win ? 'gold' : 'rival'}"><div class="cn">${gs.outcome.win ? '🏆 Victory' : '💀 Defeat'} · year ${gs.outcome.y}</div><div class="rs">${esc(gs.outcome.why)}</div><div class="rs dim">The world goes on; you can keep playing freely${gs.outcome.win ? ', or take up a new challenge in this world' : ''}.</div>${gs.outcome.win ? `<div class="acts"><button class="hl" data-act="challenge:1">⚔️ New challenge: ${GOALS[nextGoal()].icon} ${GOALS[nextGoal()].n} vs a ${nextDiff().n.toLowerCase()} rival</button></div>` : ''}</div>`;
   if (gs.laurels && gs.laurels.length) s += `<div class="rs">🏆 Victories in this world: ${gs.laurels.map(l => `${GOALS[l.goal].icon} ${GOALS[l.goal].n} <small>(year ${l.y}, ${DIFFICULTY[l.diff] ? DIFFICULTY[l.diff].n : ''})</small>`).join(' · ')}</div>`;
   s += `<h3>${gs.goal === 'none' ? 'The Gods' : `${T.icon} Goal: ${T.n}`}</h3>`;
-  if (gs.goal !== 'none') s += `<div class="rs">You win when ${T.d} and hold it for ${ASC_YEARS} years (from year ${ASC_FROM}). ${rivalOn() ? `${esc(r.name)} wins the same way.` : ''} ${gs.goal === 'empire' ? `You lose if your Chosen People fall after year ${EMPIRE_RECHOOSE_Y} — in Empire there is no heir and no switching.` : 'You lose if your people fall and no city keeps your faith.'} If no god has won by <b>year ${RECKONING}</b>, the one nearer the goal wins${G.year < RECKONING ? ` (${RECKONING - G.year} years left)` : ''}.</div>`;
+  if (gs.goal !== 'none') s += fold('goal', `How you win or lose${G.year < RECKONING ? ` <small>· ${RECKONING - G.year} years to the reckoning</small>` : ''}`, `<div class="rs">You win when ${T.d} and hold it for ${ASC_YEARS} years (from year ${ASC_FROM}). ${rivalOn() ? `${esc(r.name)} wins the same way.` : ''} ${gs.goal === 'empire' ? `You lose if your Chosen People fall after year ${EMPIRE_RECHOOSE_Y} — in Empire there is no heir and no switching.` : 'You lose if your people fall and no city keeps your faith.'} If no god has won by <b>year ${RECKONING}</b>, the one nearer the goal wins${G.year < RECKONING ? ` (${RECKONING - G.year} years left)` : ''}.</div>`);
   if (locksOn()) {
     const A = ageOf(G.year), nx = AGES[AGES.indexOf(A) + 1];
     s += `<div class="agebox"><b>${A.icon} ${A.n}</b>${nx ? ` · next: ${nx.icon} ${nx.n} in year ${nx.y} <small>(${nx.y - G.year} years)</small> — ${nx.k.map(powerLabel).join(', ')}` : ' · every power is unlocked'}${G.year < CRADLE_Y ? `<div class="dim">🍼 Cradle years: until year ${CRADLE_Y} no nation may declare war on either god’s Chosen People.</div>` : ''}</div>`;
@@ -1098,11 +1100,11 @@ function godsPanelHtml() {
   s += raceBar(YOU, `✨ You${gs.goal === 'empire' ? ' — your people’s share of cities' : ' — your faith'} `, 'gy');
   if (r && !r.gone) s += raceBar(RIVAL, `👁️ ${esc(r.name)} `, 'gr');
   s += `<div class="grid3"><div class="stat"><em>Belief</em><b>${gs.sandbox ? '∞' : Math.floor(gs.belief)}</b></div><div class="stat" title="${esc(incomeTip())}"><em>Income</em><b>${gs.sandbox ? '—' : '+' + gs.income.toFixed(0) + '/yr'}</b></div><div class="stat"><em>Prayers</em><b>${gs.answered}✔ ${gs.ignored}✘</b></div></div>`;
+  s += foesHtml();
   if (!gs.sandbox) {
     const [a, b, c, t = 0] = gs.inc || [6, 0, 0, 0], raw = a + b + c + t;
-    s += `<div class="incl"><span>${a.toFixed(0)} base${gs.floor ? ' (early minimum)' : a > 6 ? ' incl. tribute' : ''}</span><span>+ ${b.toFixed(0)} faith <small>(${Math.round(gs.share[0] * 100)}% of people)</small></span><span>+ ${c.toFixed(0)} people</span><span title="Nations whose state faith is yours give ${Math.round(TITHE_RATE * 100)}% of their gold income to your temples">+ ${t.toFixed(0)} 💰 tithe</span>${raw > SOFT_INC ? `<span title="Income above ${SOFT_INC} a year counts half">= ${softIncome(raw).toFixed(0)} <small>(above ${SOFT_INC} counts half)</small></span>` : ''}</div>`;
-    s += `<div class="godbar fill${beliefFull() ? ' full' : ''}" title="Belief stored, out of ${BELIEF_CAP}"><i style="width:${clamp(gs.belief / BELIEF_CAP, 0, 1) * 100}%"></i></div><div class="rs dim">${beliefFull() ? `<b style="color:#ffd76a">Your belief is full.</b> What you earn now is lost (${Math.round(gs.wastedAll || 0)} so far) — spend it, or let the steward do it. ` : `Store: ${Math.floor(gs.belief)} of ${BELIEF_CAP}. `}Belief pays for miracles. It grows as your faith spreads, as your people grow, and with the tithe that nations of your faith pay in gold.</div>`;
-    s += titheHtml();
+    s += `<div class="godbar fill${beliefFull() ? ' full' : ''}" title="Belief stored, out of ${BELIEF_CAP}"><i style="width:${clamp(gs.belief / BELIEF_CAP, 0, 1) * 100}%"></i></div><div class="rs dim">${beliefFull() ? `<b style="color:#ffd76a">Your belief is full.</b> What you earn now is lost (${Math.round(gs.wastedAll || 0)} so far) — spend it, or let the steward do it. ` : `Store: ${Math.floor(gs.belief)} of ${BELIEF_CAP}.`}</div>`;
+    s += fold('income', `Where your belief comes from <small>· +${gs.income.toFixed(0)}/yr</small>`, `<div class="incl"><span>${a.toFixed(0)} base${gs.floor ? ' (early minimum)' : a > 6 ? ' incl. tribute' : ''}</span><span>+ ${b.toFixed(0)} faith <small>(${Math.round(gs.share[0] * 100)}% of people)</small></span><span>+ ${c.toFixed(0)} people</span><span title="Nations whose state faith is yours give ${Math.round(TITHE_RATE * 100)}% of their gold income to your temples">+ ${t.toFixed(0)} 💰 tithe</span>${raw > SOFT_INC ? `<span title="Income above ${SOFT_INC} a year counts half">= ${softIncome(raw).toFixed(0)} <small>(above ${SOFT_INC} counts half)</small></span>` : ''}</div>` + titheHtml());
   }
   // your side
   s += `<h3>Your Side</h3>`;
@@ -1121,7 +1123,7 @@ function godsPanelHtml() {
   if (vs.length) s += `<div class="rs">⛓️ Your people’s vassals (+3 belief a year each): ${vs.map(v => civTag(v, true) + ` <small class="dim">${vassalYearsLeft(v)} yrs left</small>`).join(' ')}</div>`;
   s += decreeHtml();
   s += faithToolsHtml();
-  if (gs.losses && gs.losses.length) s += `<div class="rs">🏳️ Recent losses: ${gs.losses.slice(-4).reverse().map(l => `<span class="click" data-act="goto:${l.x}:${l.yy}">${l.y}: ${esc(l.t)}</span>`).join(' · ')}</div>`;
+  if (gs.losses && gs.losses.length) s += fold('losses', `🏳️ Recent losses <small>· ${gs.losses.length}</small>`, `<div class="rs">${gs.losses.slice(-4).reverse().map(l => `<span class="click" data-act="goto:${l.x}:${l.yy}">${l.y}: ${esc(l.t)}</span>`).join(' · ')}</div>`);
   const yours = alive().filter(c => !c.horde && c.id !== G.patron && civGod(c) === YOU).sort((a, b) => b.st.pop - a.st.pop).slice(0, 5);
   if (yours.length) s += `<div class="rs">Nations of your faith: ${yours.map(c => civTag(c, true)).join(' ')}</div>`;
   // the rival
@@ -1132,8 +1134,40 @@ function godsPanelHtml() {
       <div class="rs">Belief ~${Math.round(r.belief / 25) * 25}${r.income != null && !r.gone ? ` (+${Math.round(r.income)}/yr)` : ''} · ${riv ? `its people: ${civTag(riv, true)} <small>(violet rings, 👁️ on the map)</small>` : 'has no people'}${faithName(RIVAL) ? ` · its faith: ${esc(faithName(RIVAL))}` : ''}${rm.length ? ` · ${rm.length} mission${rm.length > 1 ? 's' : ''} abroad: ${rm.map(m => `<span class="click" data-act="goto:${m.x}:${m.y}">${esc(m.name)}</span> (${m.conv || 0})`).join(', ')}` : ''}${gs.stolen ? ` · answered ${gs.stolen} of your ignored prayers` : ''}</div></div>`;
     s += rivalDeedsHtml(r);
   }
-  s += `<div class="rs dim" style="margin-top:8px">How to play: grow your people and spread your faith. 🕯️ Prophet sends missionaries, who convert the cities around their target. Answer prayers (the tray at the top; it never stops time) to make your nations preach harder. Greater powers unlock with the ages. 🧿 Ward shields a nation from the rival. Your people’s wars spread your faith too — conquered cities convert in time.</div>`;
+  s += fold('howto', 'How to play', `<div class="rs dim">Belief pays for miracles. It grows as your faith spreads, as your people grow, and with the tithe that nations of your faith pay in gold.</div><div class="rs dim">How to play: grow your people and spread your faith. 🕯️ Prophet sends missionaries, who convert the cities around their target. Answer prayers (the tray at the top; it never stops time) to make your nations preach harder. Greater powers unlock with the ages. 🧿 Ward shields a nation from the rival. Your people’s wars spread your faith too — conquered cities convert in time.</div>`);
   return s;
+}
+// a folded section of a panel; remembers whether you opened it across the panel's redraws
+function fold(k, summary, inner) {
+  const o = UI.folds && UI.folds[k];
+  return `<details class="fold" data-fold="${k}"${o ? ' open' : ''}><summary>${summary}</summary>${inner}</details>`;
+}
+// Friends and foes of your people, at the top of the God tab: who you are fighting, who fights beside you
+function foesHtml() {
+  const you = peopleOf(YOU), r = G.gods.rival, riv = r && !r.gone ? peopleOf(RIVAL) : null;
+  if (!you || !you.alive) return '';
+  const foes = new Map(), friends = [];
+  for (const w of G.wars) {
+    const att = w.att.includes(you.id); if (!att && !w.def.includes(you.id)) continue;
+    const sc = Math.round((w.score || 0) * (att ? 1 : -1));
+    for (const id of att ? w.def : w.att) if (!foes.has(id)) foes.set(id, { w, sc });
+  }
+  for (const o of alive()) if (o.id !== you.id && !o.horde) { const rr = G.rels.get(relKey(you.id, o.id)); if (rr && rr.ally && !foes.has(o.id)) friends.push(o); }
+  const how = sc => sc > 10 ? `<b class="pos">winning (+${sc})</b>` : sc < -10 ? `<b class="warc">losing (${sc})</b>` : `even (${sc > 0 ? '+' : ''}${sc})`;
+  const line = (o, tag, extra) => `<div class="foe click" data-act="civ:${o.id}" style="--c:${o.colorStr}">${flagHtml(o, 18)}<span class="fn">${esc(o.name)}</span>${tag}<span class="fx">${extra}</span></div>`;
+  let s = `<h3>⚔️ Friends &amp; Foes <small>of the ${esc(you.name)}</small></h3><div class="foes">`;
+  if (riv && riv.alive && riv.id !== you.id) {
+    const f = foes.get(riv.id);
+    s += line(riv, `<span class="badge rivalb">👁️ RIVAL</span>`, f ? `at war · ${how(f.sc)}` : `${esc(r.name)}’s people · ${fmt(riv.st.pop)} people`);
+  }
+  const fl = [...foes.entries()].map(([id, f]) => [G.civs[id], f]).filter(([o]) => o && o.alive && (!riv || o.id !== riv.id)).sort((a, b) => b[0].st.army - a[0].st.army);
+  for (const [o, f] of fl.slice(0, 6)) s += line(o, `<span class="badge war">WAR</span>`, `${how(f.sc)} · army ${fmt(o.st.army)}`);
+  if (fl.length > 6) s += `<div class="rs dim">…and ${fl.length - 6} more at war with you</div>`;
+  if (!foes.size) s += `<div class="rs pos">☮ Your people are at peace.</div>`;
+  for (const o of friends.slice(0, 4)) s += line(o, `<span class="badge ally">ALLY</span>`, `army ${fmt(o.st.army)}`);
+  const rf = riv ? alive().filter(o => !o.horde && o.id !== riv.id && o.id !== you.id && civGod(o) === RIVAL && !foes.has(o.id)).sort((a, b) => b.st.pop - a.st.pop) : [];
+  if (rf.length) s += `<div class="rs">👁️ Worship ${esc(r.name)}: ${rf.slice(0, 5).map(o => civTag(o, true)).join(' ')}${rf.length > 5 ? ` +${rf.length - 5}` : ''}</div>`;
+  return s + `</div>`;
 }
 // a line in the nation panel: which god its faith serves
 function devotionLine(civ) {
@@ -1291,5 +1325,5 @@ function stewardHtml() {
   const st = G.gods.steward;
   const L = G.gods.stewLog || [];
   const log1 = st && L.length ? `<div class="rs"><b>What it did lately:</b><ul class="stewlog">${L.slice(0, 5).map(e => `<li><small>Year ${e.y}</small> ${esc(e.did.join(', '))}${e.spent > 0 ? ` <small>(${e.spent} belief)</small>` : ''}</li>`).join('')}</ul></div>` : st ? `<div class="rs dim">It acts at the turn of each year; its first report comes then.</div>` : '';
-  return `<h3>🤖 Steward</h3><div class="rs">Let a steward act for you once a year, also after the contest is won. It answers prayers, dispels omens, heals plague, ends famines, guards your people in war, spreads your faith (Faith), and marches, builds barracks and forts (Conquest); Balanced does both. It keeps 40 belief in reserve, but when your store is nearly full it spends freely so nothing is wasted. Each year it writes what it did in the chronicle. You can still act yourself at any time.</div>${log1}<div class="acts">${['off', 'faith', 'balanced', 'conquest'].map(k => `<button class="${(st || 'off') === k ? 'hl' : ''}" data-act="steward:${k}">${k === 'off' ? '✋ Off' : STEWARD[k]}</button>`).join('')}</div>`;
+  return `<h3>🤖 Steward</h3>${fold('steward', 'What does the steward do?', `<div class="rs">Let a steward act for you once a year, also after the contest is won. It answers prayers, dispels omens, heals plague, ends famines, guards your people in war, spreads your faith (Faith), and marches, builds barracks and forts (Conquest); Balanced does both. It keeps 40 belief in reserve, but when your store is nearly full it spends freely so nothing is wasted. Each year it writes what it did in the chronicle. You can still act yourself at any time.</div>`)}${log1}<div class="acts">${['off', 'faith', 'balanced', 'conquest'].map(k => `<button class="${(st || 'off') === k ? 'hl' : ''}" data-act="steward:${k}">${k === 'off' ? '✋ Off' : STEWARD[k]}</button>`).join('')}</div>`;
 }

@@ -13,3 +13,5 @@ body.mode3d canvas#map { background: transparent; }
 .l3d.city.sieged { box-shadow: 0 0 0 1px #ff5a40, 0 0 10px rgba(255,70,40,.6); }
 .l3d.nation.mine { text-shadow: 0 0 2px #000, 0 0 12px rgba(255,200,80,.9), 0 2px 4px rgba(0,0,0,.85); }
 .l3d.nation.small { font-size: 13px; opacity: .85; }
+.l3d.nation.foe { text-shadow: 0 0 2px #000, 0 0 12px rgba(230,50,40,.95), 0 2px 4px rgba(0,0,0,.85); }
+.l3d.nation.rv { text-shadow: 0 0 2px #000, 0 0 12px rgba(160,90,240,.95), 0 2px 4px rgba(0,0,0,.85); }

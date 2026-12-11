@@ -466,6 +466,19 @@ body.tooling #prayers { top: var(--hintB, 124px); }
 .explain { margin: 6px 0; padding: 6px 8px; border-left: 3px solid #e8c66a; background: rgba(232,198,106,.07); border-radius: 4px; font-size: 12px; line-height: 1.4; }
 /* narrow screens: belief and the contest score come first; the income and goal move into their tooltips */
 @media (max-width: 1500px) { #wstats { gap: 8px; } #wstats .belief small, #wstats .contest .tgt, #wstats .belief .fulltag { display: none; } #wstats .belief { padding: 1px 6px; } }
+/* God tab: friends and foes, folded explanations */
+.foes { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
+.foe { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; background: rgba(255,255,255,.03); border-left: 3px solid var(--c); font-size: 12px; }
+.foe:hover { background: rgba(255,255,255,.07); }
+.foe .fn { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.foe .fx { margin-left: auto; color: var(--mut); font-size: 11px; text-align: right; }
+.badge.rivalb { background: rgba(150, 80, 230, 0.25); color: #d4b0ff; border: 1px solid rgba(150, 80, 230, 0.55); }
+details.fold { margin: 4px 0; }
+details.fold > summary { cursor: pointer; font-size: 11.5px; color: var(--mut); list-style: none; user-select: none; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: '▸ '; color: var(--gold); }
+details.fold[open] > summary::before { content: '▾ '; }
+details.fold > summary:hover { color: #ddd; }
 
 #gl3d { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
 body.mode3d canvas#map { background: transparent; }
@@ -482,6 +495,8 @@ body.mode3d canvas#map { background: transparent; }
 .l3d.city.sieged { box-shadow: 0 0 0 1px #ff5a40, 0 0 10px rgba(255,70,40,.6); }
 .l3d.nation.mine { text-shadow: 0 0 2px #000, 0 0 12px rgba(255,200,80,.9), 0 2px 4px rgba(0,0,0,.85); }
 .l3d.nation.small { font-size: 13px; opacity: .85; }
+.l3d.nation.foe { text-shadow: 0 0 2px #000, 0 0 12px rgba(230,50,40,.95), 0 2px 4px rgba(0,0,0,.85); }
+.l3d.nation.rv { text-shadow: 0 0 2px #000, 0 0 12px rgba(160,90,240,.95), 0 2px 4px rgba(0,0,0,.85); }
 </style>
 </head>
 <body>
@@ -5949,10 +5964,12 @@ function rivalDeedsHtml(r) {
   const D = diffOf();
   let s = `<div class="rs" style="margin-top:6px"><b>Rival’s deeds</b> · ${D.icon} ${D.n}: it earns ${D.edge === 1 ? 'as much belief as' : Math.round((D.edge - 1) * 100) + '% more belief than'} you${r.income != null ? ` (now +${Math.round(r.income)}/yr)` : ''}. Belief spent: ${r.spentAll || 0}</div>`;
   const sp = Object.entries(r.spent || {}).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  if (sp.length) s += `<div class="rs dim">${sp.map(([k, v]) => `${esc(POWER_NAME[k] || powerLabel(k))} ${v}`).join(' · ')}</div>`;
-  s += `<div class="ract">`;
-  for (const a of r.acts.slice(-12).reverse()) s += `<div class="dev"${a.id != null ? ` data-act="log:${a.id}" title="Click to see where"` : ''}>${a.id != null ? '📍' : '🧿'} ${a.y}: ${esc(a.t.replace(/^👁️ /, ''))}${a.c ? ` <small class="dim">✨${a.c}</small>` : ''}</div>`;
-  return s + `</div>`;
+  const spH = sp.length ? `<div class="rs dim">Spent on: ${sp.map(([k, v]) => `${esc(POWER_NAME[k] || powerLabel(k))} ${v}`).join(' · ')}</div>` : '';
+  const row = a => `<div class="dev"${a.id != null ? ` data-act="log:${a.id}" title="Click to see where"` : ''}>${a.id != null ? '📍' : '🧿'} ${a.y}: ${esc(a.t.replace(/^👁️ /, ''))}${a.c ? ` <small class="dim">✨${a.c}</small>` : ''}</div>`;
+  const acts = r.acts.slice(-12).reverse();
+  s += `<div class="ract">${acts.slice(0, 4).map(row).join('')}</div>`;
+  if (acts.length > 4 || spH) s += fold('rdeeds', acts.length > 4 ? `${acts.length - 4} older deeds, and what it spent on` : 'What it spent on', spH + `<div class="ract">${acts.slice(4).map(row).join('')}</div>`);
+  return s;
 }
 function godsPanelHtml() {
   ensureGods();
@@ -5963,7 +5980,7 @@ function godsPanelHtml() {
   if (gs.outcome && gs.outcome.goal !== 'none') s += `<div class="card ${gs.outcome.win ? 'gold' : 'rival'}"><div class="cn">${gs.outcome.win ? '🏆 Victory' : '💀 Defeat'} · year ${gs.outcome.y}</div><div class="rs">${esc(gs.outcome.why)}</div><div class="rs dim">The world goes on; you can keep playing freely${gs.outcome.win ? ', or take up a new challenge in this world' : ''}.</div>${gs.outcome.win ? `<div class="acts"><button class="hl" data-act="challenge:1">⚔️ New challenge: ${GOALS[nextGoal()].icon} ${GOALS[nextGoal()].n} vs a ${nextDiff().n.toLowerCase()} rival</button></div>` : ''}</div>`;
   if (gs.laurels && gs.laurels.length) s += `<div class="rs">🏆 Victories in this world: ${gs.laurels.map(l => `${GOALS[l.goal].icon} ${GOALS[l.goal].n} <small>(year ${l.y}, ${DIFFICULTY[l.diff] ? DIFFICULTY[l.diff].n : ''})</small>`).join(' · ')}</div>`;
   s += `<h3>${gs.goal === 'none' ? 'The Gods' : `${T.icon} Goal: ${T.n}`}</h3>`;
-  if (gs.goal !== 'none') s += `<div class="rs">You win when ${T.d} and hold it for ${ASC_YEARS} years (from year ${ASC_FROM}). ${rivalOn() ? `${esc(r.name)} wins the same way.` : ''} ${gs.goal === 'empire' ? `You lose if your Chosen People fall after year ${EMPIRE_RECHOOSE_Y} — in Empire there is no heir and no switching.` : 'You lose if your people fall and no city keeps your faith.'} If no god has won by <b>year ${RECKONING}</b>, the one nearer the goal wins${G.year < RECKONING ? ` (${RECKONING - G.year} years left)` : ''}.</div>`;
+  if (gs.goal !== 'none') s += fold('goal', `How you win or lose${G.year < RECKONING ? ` <small>· ${RECKONING - G.year} years to the reckoning</small>` : ''}`, `<div class="rs">You win when ${T.d} and hold it for ${ASC_YEARS} years (from year ${ASC_FROM}). ${rivalOn() ? `${esc(r.name)} wins the same way.` : ''} ${gs.goal === 'empire' ? `You lose if your Chosen People fall after year ${EMPIRE_RECHOOSE_Y} — in Empire there is no heir and no switching.` : 'You lose if your people fall and no city keeps your faith.'} If no god has won by <b>year ${RECKONING}</b>, the one nearer the goal wins${G.year < RECKONING ? ` (${RECKONING - G.year} years left)` : ''}.</div>`);
   if (locksOn()) {
     const A = ageOf(G.year), nx = AGES[AGES.indexOf(A) + 1];
     s += `<div class="agebox"><b>${A.icon} ${A.n}</b>${nx ? ` · next: ${nx.icon} ${nx.n} in year ${nx.y} <small>(${nx.y - G.year} years)</small> — ${nx.k.map(powerLabel).join(', ')}` : ' · every power is unlocked'}${G.year < CRADLE_Y ? `<div class="dim">🍼 Cradle years: until year ${CRADLE_Y} no nation may declare war on either god’s Chosen People.</div>` : ''}</div>`;
@@ -5971,11 +5988,11 @@ function godsPanelHtml() {
   s += raceBar(YOU, `✨ You${gs.goal === 'empire' ? ' — your people’s share of cities' : ' — your faith'} `, 'gy');
   if (r && !r.gone) s += raceBar(RIVAL, `👁️ ${esc(r.name)} `, 'gr');
   s += `<div class="grid3"><div class="stat"><em>Belief</em><b>${gs.sandbox ? '∞' : Math.floor(gs.belief)}</b></div><div class="stat" title="${esc(incomeTip())}"><em>Income</em><b>${gs.sandbox ? '—' : '+' + gs.income.toFixed(0) + '/yr'}</b></div><div class="stat"><em>Prayers</em><b>${gs.answered}✔ ${gs.ignored}✘</b></div></div>`;
+  s += foesHtml();
   if (!gs.sandbox) {
     const [a, b, c, t = 0] = gs.inc || [6, 0, 0, 0], raw = a + b + c + t;
-    s += `<div class="incl"><span>${a.toFixed(0)} base${gs.floor ? ' (early minimum)' : a > 6 ? ' incl. tribute' : ''}</span><span>+ ${b.toFixed(0)} faith <small>(${Math.round(gs.share[0] * 100)}% of people)</small></span><span>+ ${c.toFixed(0)} people</span><span title="Nations whose state faith is yours give ${Math.round(TITHE_RATE * 100)}% of their gold income to your temples">+ ${t.toFixed(0)} 💰 tithe</span>${raw > SOFT_INC ? `<span title="Income above ${SOFT_INC} a year counts half">= ${softIncome(raw).toFixed(0)} <small>(above ${SOFT_INC} counts half)</small></span>` : ''}</div>`;
-    s += `<div class="godbar fill${beliefFull() ? ' full' : ''}" title="Belief stored, out of ${BELIEF_CAP}"><i style="width:${clamp(gs.belief / BELIEF_CAP, 0, 1) * 100}%"></i></div><div class="rs dim">${beliefFull() ? `<b style="color:#ffd76a">Your belief is full.</b> What you earn now is lost (${Math.round(gs.wastedAll || 0)} so far) — spend it, or let the steward do it. ` : `Store: ${Math.floor(gs.belief)} of ${BELIEF_CAP}. `}Belief pays for miracles. It grows as your faith spreads, as your people grow, and with the tithe that nations of your faith pay in gold.</div>`;
-    s += titheHtml();
+    s += `<div class="godbar fill${beliefFull() ? ' full' : ''}" title="Belief stored, out of ${BELIEF_CAP}"><i style="width:${clamp(gs.belief / BELIEF_CAP, 0, 1) * 100}%"></i></div><div class="rs dim">${beliefFull() ? `<b style="color:#ffd76a">Your belief is full.</b> What you earn now is lost (${Math.round(gs.wastedAll || 0)} so far) — spend it, or let the steward do it. ` : `Store: ${Math.floor(gs.belief)} of ${BELIEF_CAP}.`}</div>`;
+    s += fold('income', `Where your belief comes from <small>· +${gs.income.toFixed(0)}/yr</small>`, `<div class="incl"><span>${a.toFixed(0)} base${gs.floor ? ' (early minimum)' : a > 6 ? ' incl. tribute' : ''}</span><span>+ ${b.toFixed(0)} faith <small>(${Math.round(gs.share[0] * 100)}% of people)</small></span><span>+ ${c.toFixed(0)} people</span><span title="Nations whose state faith is yours give ${Math.round(TITHE_RATE * 100)}% of their gold income to your temples">+ ${t.toFixed(0)} 💰 tithe</span>${raw > SOFT_INC ? `<span title="Income above ${SOFT_INC} a year counts half">= ${softIncome(raw).toFixed(0)} <small>(above ${SOFT_INC} counts half)</small></span>` : ''}</div>` + titheHtml());
   }
   // your side
   s += `<h3>Your Side</h3>`;
@@ -5994,7 +6011,7 @@ function godsPanelHtml() {
   if (vs.length) s += `<div class="rs">⛓️ Your people’s vassals (+3 belief a year each): ${vs.map(v => civTag(v, true) + ` <small class="dim">${vassalYearsLeft(v)} yrs left</small>`).join(' ')}</div>`;
   s += decreeHtml();
   s += faithToolsHtml();
-  if (gs.losses && gs.losses.length) s += `<div class="rs">🏳️ Recent losses: ${gs.losses.slice(-4).reverse().map(l => `<span class="click" data-act="goto:${l.x}:${l.yy}">${l.y}: ${esc(l.t)}</span>`).join(' · ')}</div>`;
+  if (gs.losses && gs.losses.length) s += fold('losses', `🏳️ Recent losses <small>· ${gs.losses.length}</small>`, `<div class="rs">${gs.losses.slice(-4).reverse().map(l => `<span class="click" data-act="goto:${l.x}:${l.yy}">${l.y}: ${esc(l.t)}</span>`).join(' · ')}</div>`);
   const yours = alive().filter(c => !c.horde && c.id !== G.patron && civGod(c) === YOU).sort((a, b) => b.st.pop - a.st.pop).slice(0, 5);
   if (yours.length) s += `<div class="rs">Nations of your faith: ${yours.map(c => civTag(c, true)).join(' ')}</div>`;
   // the rival
@@ -6005,8 +6022,40 @@ function godsPanelHtml() {
       <div class="rs">Belief ~${Math.round(r.belief / 25) * 25}${r.income != null && !r.gone ? ` (+${Math.round(r.income)}/yr)` : ''} · ${riv ? `its people: ${civTag(riv, true)} <small>(violet rings, 👁️ on the map)</small>` : 'has no people'}${faithName(RIVAL) ? ` · its faith: ${esc(faithName(RIVAL))}` : ''}${rm.length ? ` · ${rm.length} mission${rm.length > 1 ? 's' : ''} abroad: ${rm.map(m => `<span class="click" data-act="goto:${m.x}:${m.y}">${esc(m.name)}</span> (${m.conv || 0})`).join(', ')}` : ''}${gs.stolen ? ` · answered ${gs.stolen} of your ignored prayers` : ''}</div></div>`;
     s += rivalDeedsHtml(r);
   }
-  s += `<div class="rs dim" style="margin-top:8px">How to play: grow your people and spread your faith. 🕯️ Prophet sends missionaries, who convert the cities around their target. Answer prayers (the tray at the top; it never stops time) to make your nations preach harder. Greater powers unlock with the ages. 🧿 Ward shields a nation from the rival. Your people’s wars spread your faith too — conquered cities convert in time.</div>`;
+  s += fold('howto', 'How to play', `<div class="rs dim">Belief pays for miracles. It grows as your faith spreads, as your people grow, and with the tithe that nations of your faith pay in gold.</div><div class="rs dim">How to play: grow your people and spread your faith. 🕯️ Prophet sends missionaries, who convert the cities around their target. Answer prayers (the tray at the top; it never stops time) to make your nations preach harder. Greater powers unlock with the ages. 🧿 Ward shields a nation from the rival. Your people’s wars spread your faith too — conquered cities convert in time.</div>`);
   return s;
+}
+// a folded section of a panel; remembers whether you opened it across the panel's redraws
+function fold(k, summary, inner) {
+  const o = UI.folds && UI.folds[k];
+  return `<details class="fold" data-fold="${k}"${o ? ' open' : ''}><summary>${summary}</summary>${inner}</details>`;
+}
+// Friends and foes of your people, at the top of the God tab: who you are fighting, who fights beside you
+function foesHtml() {
+  const you = peopleOf(YOU), r = G.gods.rival, riv = r && !r.gone ? peopleOf(RIVAL) : null;
+  if (!you || !you.alive) return '';
+  const foes = new Map(), friends = [];
+  for (const w of G.wars) {
+    const att = w.att.includes(you.id); if (!att && !w.def.includes(you.id)) continue;
+    const sc = Math.round((w.score || 0) * (att ? 1 : -1));
+    for (const id of att ? w.def : w.att) if (!foes.has(id)) foes.set(id, { w, sc });
+  }
+  for (const o of alive()) if (o.id !== you.id && !o.horde) { const rr = G.rels.get(relKey(you.id, o.id)); if (rr && rr.ally && !foes.has(o.id)) friends.push(o); }
+  const how = sc => sc > 10 ? `<b class="pos">winning (+${sc})</b>` : sc < -10 ? `<b class="warc">losing (${sc})</b>` : `even (${sc > 0 ? '+' : ''}${sc})`;
+  const line = (o, tag, extra) => `<div class="foe click" data-act="civ:${o.id}" style="--c:${o.colorStr}">${flagHtml(o, 18)}<span class="fn">${esc(o.name)}</span>${tag}<span class="fx">${extra}</span></div>`;
+  let s = `<h3>⚔️ Friends &amp; Foes <small>of the ${esc(you.name)}</small></h3><div class="foes">`;
+  if (riv && riv.alive && riv.id !== you.id) {
+    const f = foes.get(riv.id);
+    s += line(riv, `<span class="badge rivalb">👁️ RIVAL</span>`, f ? `at war · ${how(f.sc)}` : `${esc(r.name)}’s people · ${fmt(riv.st.pop)} people`);
+  }
+  const fl = [...foes.entries()].map(([id, f]) => [G.civs[id], f]).filter(([o]) => o && o.alive && (!riv || o.id !== riv.id)).sort((a, b) => b[0].st.army - a[0].st.army);
+  for (const [o, f] of fl.slice(0, 6)) s += line(o, `<span class="badge war">WAR</span>`, `${how(f.sc)} · army ${fmt(o.st.army)}`);
+  if (fl.length > 6) s += `<div class="rs dim">…and ${fl.length - 6} more at war with you</div>`;
+  if (!foes.size) s += `<div class="rs pos">☮ Your people are at peace.</div>`;
+  for (const o of friends.slice(0, 4)) s += line(o, `<span class="badge ally">ALLY</span>`, `army ${fmt(o.st.army)}`);
+  const rf = riv ? alive().filter(o => !o.horde && o.id !== riv.id && o.id !== you.id && civGod(o) === RIVAL && !foes.has(o.id)).sort((a, b) => b.st.pop - a.st.pop) : [];
+  if (rf.length) s += `<div class="rs">👁️ Worship ${esc(r.name)}: ${rf.slice(0, 5).map(o => civTag(o, true)).join(' ')}${rf.length > 5 ? ` +${rf.length - 5}` : ''}</div>`;
+  return s + `</div>`;
 }
 // a line in the nation panel: which god its faith serves
 function devotionLine(civ) {
@@ -6164,7 +6213,7 @@ function stewardHtml() {
   const st = G.gods.steward;
   const L = G.gods.stewLog || [];
   const log1 = st && L.length ? `<div class="rs"><b>What it did lately:</b><ul class="stewlog">${L.slice(0, 5).map(e => `<li><small>Year ${e.y}</small> ${esc(e.did.join(', '))}${e.spent > 0 ? ` <small>(${e.spent} belief)</small>` : ''}</li>`).join('')}</ul></div>` : st ? `<div class="rs dim">It acts at the turn of each year; its first report comes then.</div>` : '';
-  return `<h3>🤖 Steward</h3><div class="rs">Let a steward act for you once a year, also after the contest is won. It answers prayers, dispels omens, heals plague, ends famines, guards your people in war, spreads your faith (Faith), and marches, builds barracks and forts (Conquest); Balanced does both. It keeps 40 belief in reserve, but when your store is nearly full it spends freely so nothing is wasted. Each year it writes what it did in the chronicle. You can still act yourself at any time.</div>${log1}<div class="acts">${['off', 'faith', 'balanced', 'conquest'].map(k => `<button class="${(st || 'off') === k ? 'hl' : ''}" data-act="steward:${k}">${k === 'off' ? '✋ Off' : STEWARD[k]}</button>`).join('')}</div>`;
+  return `<h3>🤖 Steward</h3>${fold('steward', 'What does the steward do?', `<div class="rs">Let a steward act for you once a year, also after the contest is won. It answers prayers, dispels omens, heals plague, ends famines, guards your people in war, spreads your faith (Faith), and marches, builds barracks and forts (Conquest); Balanced does both. It keeps 40 belief in reserve, but when your store is nearly full it spends freely so nothing is wasted. Each year it writes what it did in the chronicle. You can still act yourself at any time.</div>`)}${log1}<div class="acts">${['off', 'faith', 'balanced', 'conquest'].map(k => `<button class="${(st || 'off') === k ? 'hl' : ''}" data-act="steward:${k}">${k === 'off' ? '✋ Off' : STEWARD[k]}</button>`).join('')}</div>`;
 }
 
 'use strict';
@@ -8770,6 +8819,7 @@ function initUI() {
   if (typeof initAudioUI === 'function') initAudioUI();
   initLegend();
   // delegation
+  document.addEventListener('toggle', e => { const d = e.target; if (d && d.dataset && d.dataset.fold) (UI.folds || (UI.folds = {}))[d.dataset.fold] = d.open; }, true);
   document.body.addEventListener('click', e => { const a = e.target.closest('[data-act]'); if (a) { e.stopPropagation(); doAct(a.dataset.act, e); } });
   $('#side').addEventListener('mouseenter', () => UI.overPanel = true); $('#side').addEventListener('mouseleave', () => UI.overPanel = false);
   // top actions
@@ -31391,19 +31441,6 @@ window.addEventListener('load', () => {
       return data;
     }
   };
-  var AmbientLight = class extends Light {
-    /**
-     * Constructs a new ambient light.
-     *
-     * @param {(number|Color|string)} [color=0xffffff] - The light's color.
-     * @param {number} [intensity=1] - The light's strength/intensity.
-     */
-    constructor(color, intensity) {
-      super(color, intensity);
-      this.isAmbientLight = true;
-      this.type = "AmbientLight";
-    }
-  };
   var LoaderUtils = class {
     /**
      * Extracts the base URL from the given URL.
@@ -43859,6 +43896,165 @@ void main() {
   };
 
   // ../../genesis3d/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js
+  function mergeGeometries(geometries, useGroups = false) {
+    const isIndexed = geometries[0].index !== null;
+    const attributesUsed = new Set(Object.keys(geometries[0].attributes));
+    const morphAttributesUsed = new Set(Object.keys(geometries[0].morphAttributes));
+    const attributes = {};
+    const morphAttributes = {};
+    const morphTargetsRelative = geometries[0].morphTargetsRelative;
+    const mergedGeometry = new BufferGeometry();
+    mergedGeometry.morphTargetsRelative = morphTargetsRelative;
+    let offset = 0;
+    for (let i = 0; i < geometries.length; ++i) {
+      const geometry = geometries[i];
+      let attributesCount = 0;
+      let morphAttributesCount = 0;
+      if (isIndexed !== (geometry.index !== null)) {
+        console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i + ". All geometries must have compatible attributes; make sure index attribute exists among all geometries, or in none of them.");
+        return null;
+      }
+      for (const name in geometry.attributes) {
+        if (!attributesUsed.has(name)) {
+          console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i + '. All geometries must have compatible attributes; make sure "' + name + '" attribute exists among all geometries, or in none of them.');
+          return null;
+        }
+        if (attributes[name] === void 0) attributes[name] = [];
+        attributes[name].push(geometry.attributes[name]);
+        attributesCount++;
+      }
+      if (attributesCount !== attributesUsed.size) {
+        console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i + ". Make sure all geometries have the same number of attributes.");
+        return null;
+      }
+      if (morphTargetsRelative !== geometry.morphTargetsRelative) {
+        console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i + ". .morphTargetsRelative must be consistent throughout all geometries.");
+        return null;
+      }
+      for (const name in geometry.morphAttributes) {
+        if (!morphAttributesUsed.has(name)) {
+          console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i + ".  .morphAttributes must be consistent throughout all geometries.");
+          return null;
+        }
+        if (geometry.morphAttributes[name].length !== geometries[0].morphAttributes[name].length) {
+          console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i + '. All geometries must have the same number of morph targets for the "' + name + '" morph attribute.');
+          return null;
+        }
+        if (morphAttributes[name] === void 0) morphAttributes[name] = [];
+        morphAttributes[name].push(geometry.morphAttributes[name]);
+        morphAttributesCount++;
+      }
+      if (morphAttributesCount !== morphAttributesUsed.size) {
+        console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i + ". Make sure all geometries have the same number of morph attributes.");
+        return null;
+      }
+      if (useGroups) {
+        let count;
+        if (isIndexed) {
+          count = geometry.index.count;
+        } else if (geometry.attributes.position !== void 0) {
+          count = geometry.attributes.position.count;
+        } else {
+          console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed with geometry at index " + i + ". The geometry must have either an index or a position attribute");
+          return null;
+        }
+        mergedGeometry.addGroup(offset, count, i);
+        offset += count;
+      }
+    }
+    if (isIndexed) {
+      let indexOffset = 0;
+      const mergedIndex = [];
+      for (let i = 0; i < geometries.length; ++i) {
+        const index = geometries[i].index;
+        for (let j = 0; j < index.count; ++j) {
+          mergedIndex.push(index.getX(j) + indexOffset);
+        }
+        indexOffset += geometries[i].attributes.position.count;
+      }
+      mergedGeometry.setIndex(mergedIndex);
+    }
+    for (const name in attributes) {
+      const mergedAttribute = mergeAttributes(attributes[name]);
+      if (!mergedAttribute) {
+        console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed while trying to merge the " + name + " attribute.");
+        return null;
+      }
+      mergedGeometry.setAttribute(name, mergedAttribute);
+    }
+    for (const name in morphAttributes) {
+      const numMorphTargets = morphAttributes[name][0].length;
+      if (numMorphTargets === 0) continue;
+      mergedGeometry.morphAttributes = mergedGeometry.morphAttributes || {};
+      mergedGeometry.morphAttributes[name] = [];
+      for (let i = 0; i < numMorphTargets; ++i) {
+        const morphAttributesToMerge = [];
+        for (let j = 0; j < morphAttributes[name].length; ++j) {
+          morphAttributesToMerge.push(morphAttributes[name][j][i]);
+        }
+        const mergedMorphAttribute = mergeAttributes(morphAttributesToMerge);
+        if (!mergedMorphAttribute) {
+          console.error("THREE.BufferGeometryUtils: .mergeGeometries() failed while trying to merge the " + name + " morphAttribute.");
+          return null;
+        }
+        mergedGeometry.morphAttributes[name].push(mergedMorphAttribute);
+      }
+    }
+    return mergedGeometry;
+  }
+  function mergeAttributes(attributes) {
+    let TypedArray;
+    let itemSize;
+    let normalized;
+    let gpuType = -1;
+    let arrayLength = 0;
+    for (let i = 0; i < attributes.length; ++i) {
+      const attribute = attributes[i];
+      if (TypedArray === void 0) TypedArray = attribute.array.constructor;
+      if (TypedArray !== attribute.array.constructor) {
+        console.error("THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.array must be of consistent array types across matching attributes.");
+        return null;
+      }
+      if (itemSize === void 0) itemSize = attribute.itemSize;
+      if (itemSize !== attribute.itemSize) {
+        console.error("THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.itemSize must be consistent across matching attributes.");
+        return null;
+      }
+      if (normalized === void 0) normalized = attribute.normalized;
+      if (normalized !== attribute.normalized) {
+        console.error("THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.normalized must be consistent across matching attributes.");
+        return null;
+      }
+      if (gpuType === -1) gpuType = attribute.gpuType;
+      if (gpuType !== attribute.gpuType) {
+        console.error("THREE.BufferGeometryUtils: .mergeAttributes() failed. BufferAttribute.gpuType must be consistent across matching attributes.");
+        return null;
+      }
+      arrayLength += attribute.count * itemSize;
+    }
+    const array = new TypedArray(arrayLength);
+    const result = new BufferAttribute(array, itemSize, normalized);
+    let offset = 0;
+    for (let i = 0; i < attributes.length; ++i) {
+      const attribute = attributes[i];
+      if (attribute.isInterleavedBufferAttribute) {
+        const tupleOffset = offset / itemSize;
+        for (let j = 0, l = attribute.count; j < l; j++) {
+          for (let c = 0; c < itemSize; c++) {
+            const value = attribute.getComponent(j, c);
+            result.setComponent(j + tupleOffset, c, value);
+          }
+        }
+      } else {
+        array.set(attribute.array, offset);
+      }
+      offset += attribute.count * itemSize;
+    }
+    if (gpuType !== void 0) {
+      result.gpuType = gpuType;
+    }
+    return result;
+  }
   function toTrianglesDrawMode(geometry, drawMode) {
     if (drawMode === TrianglesDrawMode) {
       console.warn("THREE.BufferGeometryUtils.toTrianglesDrawMode(): Geometry already defined as triangles.");
@@ -47491,8 +47687,12 @@ void main() {
       void main(){
         // past the map's edge the sea deepens gradually into open ocean, so the world has no hard box
         vec2 uv = vW.xz/uSize; float dout = max(max(-vW.x, vW.x - uSize.x), max(-vW.z, vW.z - uSize.y));
-        float inside = 1.0 - smoothstep(0.0, 14.0, dout);
-        float depth = mix(1.0, texture2D(uDepth, clamp(uv, 0.0, 1.0)).r, inside);
+        // dout is negative inside the map: the last few tiles of open water already deepen towards the ocean,
+        // so the border has no shallow rim and no seam where the seabed ends
+        float inside = 1.0 - smoothstep(0.0, 3.0, dout);
+        float d0 = texture2D(uDepth, clamp(uv, 0.0, 1.0)).r;
+        d0 = mix(d0, 1.0, smoothstep(-10.0, 1.0, dout) * smoothstep(0.02, 0.12, d0));
+        float depth = mix(1.0, d0, inside);
         float camD = length(cameraPosition - vW);
         vec2 sl = waveSlope(vW.xz, camD);
         // fine chop close up
@@ -47525,7 +47725,7 @@ void main() {
         foam = max(foam*inside, cap*0.6);
         col = mix(col, vec3(0.82,0.86,0.86), foam*0.85);
         float a = mix(0.8, 0.97, smoothstep(0.0, 0.25, depth));
-        gl_FragColor = vec4(col, max(mix(a, 1.0, smoothstep(0.0, 4.0, dout)), foam));
+        gl_FragColor = vec4(col, max(mix(a, 1.0, smoothstep(-6.0, 0.0, dout)), foam));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -49171,12 +49371,6 @@ void main() {
       wall.rotation.y = a + Math.PI;
       g.add(wall);
     }
-    g.add(new AmbientLight(16773340, 0.85));
-    const fill = new DirectionalLight(14477040, 0.9);
-    fill.position.set(W / 2 - R2 * 0.6, floorY + 300, H / 2 + R2 * 0.4);
-    fill.target.position.set(W / 2, floorY, H / 2);
-    g.add(fill);
-    g.add(fill.target);
     const winM = new MeshBasicMaterial({ color: 14674162, fog: false });
     for (let k = 0; k < 4; k++) {
       const a = k * Math.PI / 2, nx = Math.sin(a), nz = Math.cos(a);
@@ -49224,18 +49418,105 @@ void main() {
     g.userData = { flames, lights, top };
     return g;
   }
+  var roomGLB = { want: false, hall: null, table: null, props: null };
+  function loadRoom() {
+    if (roomGLB.want || location.protocol === "file:") return;
+    roomGLB.want = true;
+    for (const k of ["hall", "table", "props"]) _gltf.load(ASSET_BASE + "room_" + k + ".glb", (g) => {
+      roomGLB[k] = g.scene;
+      if (roomGLB.hall && roomGLB.table && roomGLB.props && G3.war) {
+        if (warRoom) scene.remove(warRoom);
+        warRoom = null;
+        setWarRoom(true);
+      }
+    }, void 0, () => {
+      G3.assets.failed.push("room_" + k);
+    });
+  }
+  function mergeByMaterial(root, xf) {
+    root.updateMatrixWorld(true);
+    const by = /* @__PURE__ */ new Map();
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      const key = m.uuid;
+      const geo = o.geometry.clone();
+      geo.applyMatrix4(o.matrixWorld);
+      geo.applyMatrix4(xf);
+      for (const a of Object.keys(geo.attributes)) if (a !== "position" && a !== "normal" && !(a === "uv" && m.map)) geo.deleteAttribute(a);
+      const g2 = geo.index ? geo.toNonIndexed() : geo;
+      if (!g2.attributes.normal) g2.computeVertexNormals();
+      if (!by.has(key)) by.set(key, { m, geos: [] });
+      by.get(key).geos.push(g2);
+    });
+    return [...by.values()].map(({ m, geos }) => ({ m, geo: mergeGeometries(geos) }));
+  }
+  function buildWarRoomGLB() {
+    const g = new Group(), W = Wt, H = Ht, k = W, top = 0.7, floorY = top - 0.5 * k;
+    const civs = (G.civs || []).filter((c) => c && c.alive !== false);
+    let teamN = 0;
+    const flamePos = [];
+    const add = (root, xf) => {
+      for (const { m, geo } of mergeByMaterial(root, xf)) {
+        const name = (m.name || "").toLowerCase(), col = m.color ? m.color.clone() : new Color(11184810);
+        const mat = new MeshStandardMaterial({ color: col, roughness: m.roughness != null ? m.roughness : 0.8, metalness: m.metalness || 0, map: m.map || null, side: m.side });
+        if (name === "team") {
+          const c = civs[teamN++ % Math.max(1, civs.length)];
+          if (c && c.color) mat.color.setRGB(lin(c.color[0]), lin(c.color[1]), lin(c.color[2]));
+          mat.side = DoubleSide;
+        }
+        if (name === "window") {
+          mat.emissive.set(16773852);
+          mat.emissiveIntensity = 1.3;
+        } else if (name === "flame") {
+          mat.emissive.set(16756816);
+          mat.emissiveIntensity = 2.5;
+          geo.computeBoundingBox();
+        } else {
+          mat.emissive.copy(mat.color);
+          mat.emissiveIntensity = 0.32;
+        }
+        const mesh = new Mesh(geo, mat);
+        mesh.receiveShadow = true;
+        g.add(mesh);
+        if (name === "flame") g.userData.flameMat = mat;
+      }
+    };
+    const xfRoom = new Matrix4().compose(new Vector3(W / 2, floorY, H / 2), new Quaternion(), new Vector3(k, k, k));
+    const xfTable = new Matrix4().compose(new Vector3(W / 2, top, H / 2), new Quaternion(), new Vector3(k, k, H / 0.66));
+    add(roomGLB.hall, xfRoom);
+    add(roomGLB.table, xfTable);
+    add(roomGLB.props, xfRoom);
+    const lights = [];
+    for (const [x, z] of [[-0.7, -0.53], [0.7, -0.53], [-0.7, 0.53], [0.7, 0.53]]) {
+      const L = new PointLight(16752714, 260, k * 1.2, 1.6);
+      L.position.set(W / 2 + x * k, floorY + 0.75 * k, H / 2 + z * k);
+      g.add(L);
+      lights.push(L);
+    }
+    g.userData.flames = [];
+    g.userData.lights = lights;
+    g.userData.top = top;
+    g.userData.glb = true;
+    return g;
+  }
   function setWarRoom(on) {
     G3.war = !!on;
     try {
       localStorage.setItem("genesis.war3d", on ? "1" : "0");
     } catch (e) {
     }
-    if (on && (!warRoom || warRoom.userData.w !== Wt)) {
+    if (on) loadRoom();
+    const glbReady = roomGLB.hall && roomGLB.table && roomGLB.props;
+    if (on && (!warRoom || warRoom.userData.w !== Wt || glbReady && !warRoom.userData.glb)) {
       if (warRoom) scene.remove(warRoom);
-      warRoom = buildWarRoom();
+      warRoom = glbReady ? buildWarRoomGLB() : buildWarRoom();
       warRoom.userData.w = Wt;
       scene.add(warRoom);
     }
+    camera.far = G3.war ? 8e3 : 2e3;
+    camera.near = G3.war ? 0.3 : 0.1;
+    camera.updateProjectionMatrix();
     if (warRoom) warRoom.visible = G3.war;
     sky.visible = !G3.war;
     if (farLands) farLands.visible = !G3.war;
@@ -49244,20 +49525,26 @@ void main() {
     water.position.set(G3.war ? Wt / 2 * (1 - Wt / (Wt + pad * 2)) : 0, 0, G3.war ? Ht / 2 * (1 - Ht / (Ht + pad * 2)) : 0);
     scene.fog.color.set(G3.war ? 6969928 : 11845832);
     scene.background = G3.war ? new Color(4865586) : null;
-    hemi.color.set(G3.war ? 13153434 : 11781076);
-    hemi.groundColor.set(G3.war ? 5916210 : 4865836);
-    hemi.intensity = G3.war ? 1.15 : 1.05;
-    sun.color.set(G3.war ? 16769720 : 16770756);
-    sun.intensity = G3.war ? 2.1 : 2.15;
+    hemi.color.set(G3.war ? 11048056 : 11781076);
+    hemi.groundColor.set(G3.war ? 3022868 : 4865836);
+    hemi.intensity = G3.war ? 0.8 : 1.05;
+    sun.color.set(G3.war ? 16767406 : 16770756);
+    sun.intensity = G3.war ? 1.9 : 2.15;
     waterMat.uniforms.uSkyTop.value.set(G3.war ? 4083816 : 5205388);
     waterMat.uniforms.uSkyHor.value.set(G3.war ? 9074272 : 11845832);
     const b = document.querySelector("#compass3d [data-war]");
     if (b) b.classList.toggle("on", G3.war);
   }
   G3.setWarRoom = setWarRoom;
+  G3.warRoomGLB = () => !!(warRoom && warRoom.userData.glb);
   function warFrame() {
     if (!G3.war || !warRoom) return;
-    const { flames, lights } = warRoom.userData;
+    const { flames, lights, flameMat } = warRoom.userData;
+    if (flameMat) {
+      flameMat.emissiveIntensity = 2.3 + Math.sin(R.time * 11) * 0.25 + Math.sin(R.time * 23) * 0.15;
+      for (let i = 0; i < lights.length; i++) lights[i].intensity = 230 * (0.88 + Math.sin(R.time * 11 + i * 3) * 0.08);
+      return;
+    }
     for (let i = 0; i < flames.length; i++) {
       const f = 0.85 + Math.sin(R.time * 11 + i * 3) * 0.08 + Math.sin(R.time * 23 + i) * 0.05;
       flames[i].scale.set(f, 1.8 * f, f);
@@ -49324,7 +49611,8 @@ void main() {
       if (!civ || !civ.alive || L.n < 6) continue;
       if (z >= 14 && L.civ !== me) continue;
       if (z >= 24) continue;
-      cands.push({ x: L.x, y: L.y, h: 1.2, t: (L.civ === me ? "\u2605 " : "") + civ.name, cls: "nation" + (L.civ === me ? " mine" : "") + (z >= 14 ? " small" : ""), col: civ.colorStr });
+      const foe = me >= 0 && L.civ !== me && atWar(me, L.civ), rv = G.gods && G.gods.rival && !G.gods.rival.gone && G.gods.rival.chosen === L.civ && L.civ !== me;
+      cands.push({ x: L.x, y: L.y, h: 1.2, t: (L.civ === me ? "\u2605 " : foe ? "\u2694 " : rv ? "\u{1F441} " : "") + civ.name, cls: "nation" + (L.civ === me ? " mine" : foe ? " foe" : rv ? " rv" : "") + (z >= 14 ? " small" : ""), col: civ.colorStr });
     }
     if (showCities) for (const c of G.cities) {
       const civ = G.civs[c.civ], mine = c.civ === me, war = civ && civ._atWar;

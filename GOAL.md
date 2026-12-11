@@ -115,3 +115,10 @@ Feedback: hard to see where nations are, especially your own; no way to see how 
 - Graphics: Ultra setting for strong graphics cards (picture drawn at 1.5x or more, 4096 shadow map, thicker grass reaching further), never lowered automatically.
 - The designer's first 60 models arrived (moved to `assets/`). Ships (all 12, including a new oil tanker that carries some of the oil-age trade) and armies (one look per military age, cannon and tanks among the men later, a banner at the head) now use them. They load from `assets/` on the website; if a file can't load (for example the HTML opened from disk), the code-built model stays. Low graphics keeps the simple soldier figures. Aircraft, carts, buildings, towers, walls, resources and nature models are next.
 - ASSETS.md: status of the models, and a prompt for the designer to build a proper War Room hall.
+
+## Patch 7.1: the designer's War Room, map edge, who your enemies are (2026-12-11)
+Feedback: the map on the war-room table was far too bright; the map still had a hard edge; the God panel was congested and it was hard to tell who the enemy is.
+- War Room: the designer's hall, table and props (`assets/room_*.glb`) load the first time the War Room opens. The table frames the real map; candle flames flicker and light the table. The room lights itself, so the map is lit normally again. The code-built room is the fallback.
+- Map edge: the last tiles of open water deepen into the ocean and the water turns fully opaque there, so the straight line at the border is gone.
+- God panel: ⚔️ Friends & Foes near the top (the rival's people, nations at war with your people and how each war goes, allies, nations that worship the rival). Long explanations fold away behind ▸ and stay open once opened. Both 2D and 3D.
+- 3D map: enemy nations' names glow red with ⚔; the rival's people glow violet with 👁.

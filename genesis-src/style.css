@@ -460,3 +460,16 @@ body.tooling #prayers { top: var(--hintB, 124px); }
 .explain { margin: 6px 0; padding: 6px 8px; border-left: 3px solid #e8c66a; background: rgba(232,198,106,.07); border-radius: 4px; font-size: 12px; line-height: 1.4; }
 /* narrow screens: belief and the contest score come first; the income and goal move into their tooltips */
 @media (max-width: 1500px) { #wstats { gap: 8px; } #wstats .belief small, #wstats .contest .tgt, #wstats .belief .fulltag { display: none; } #wstats .belief { padding: 1px 6px; } }
+/* God tab: friends and foes, folded explanations */
+.foes { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
+.foe { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; background: rgba(255,255,255,.03); border-left: 3px solid var(--c); font-size: 12px; }
+.foe:hover { background: rgba(255,255,255,.07); }
+.foe .fn { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.foe .fx { margin-left: auto; color: var(--mut); font-size: 11px; text-align: right; }
+.badge.rivalb { background: rgba(150, 80, 230, 0.25); color: #d4b0ff; border: 1px solid rgba(150, 80, 230, 0.55); }
+details.fold { margin: 4px 0; }
+details.fold > summary { cursor: pointer; font-size: 11.5px; color: var(--mut); list-style: none; user-select: none; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: '▸ '; color: var(--gold); }
+details.fold[open] > summary::before { content: '▾ '; }
+details.fold > summary:hover { color: #ddd; }
