@@ -796,14 +796,14 @@ function updateCities(force) {
           const a0 = k / seg * 6.2832, a1 = (k + 1) / seg * 6.2832, x0 = cx + Math.cos(a0) * R0, y0 = cy + Math.sin(a0) * R0, x1 = cx + Math.cos(a1) * R0, y1 = cy + Math.sin(a1) * R0;
           const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, len = Math.hypot(x1 - x0, y1 - y0) + 0.015, g = Math.min(hAt(x0, y0), hAt(x1, y1), hAt(mx, my)) - 0.03, rot = -Math.atan2(y1 - y0, x1 - x0);
           const sh = 0.9 + hash2(c.id + ring, k) * 0.15;
-          if (useM && !palisade) { const wn = ['', 'wall_stone', 'wall_brick', 'wall_concrete'][sty], T = TM[wn]; set(T.body, wn, mx, g, my, len * 1.04 / T.w, (hgt + 0.06) / T.h, th * (sty === 3 ? 2.6 : 1.6) / T.d, rot, [sh, sh, sh]); }
+          if (useM && !palisade) { const wn = ['', 'wall_stone', 'wall_brick', 'wall_concrete'][sty], T = TM[wn]; set(T.body, wn, mx, g, my, len * 1.04 / T.w, (hgt + 0.06) / T.h, th * 1.6 / T.d, rot, [sh, sh, sh]); }
           else {
             set(wallsM, 'w', mx, g, my, len, hgt + 0.04, th, rot, mat.map(v => v * sh));
             if (!palisade && tier > 0) set(wallTops, 'wt', mx, g + hgt + 0.04, my, len, 0.018 + tier * 0.003, th * 1.25, rot, tc);
           }
           if (k % (useM && sty === 3 ? stride * 2 : stride) === 0) {
             const tw = (0.05 + tierH * 0.011) * 1.6, tH = hgt * 1.45 + 0.07 + tierH * 0.02, tg = hAt(x0, y0) - 0.03;
-            if (useM && !palisade) { const tn = ['', 'tower_stone', 'tower_brick', 'tower_concrete'][sty]; putM(tn, x0, tg, y0, tH * (sty === 3 ? 0.95 : 1.3) / TM[tn].h, 1, k, 0.95, tier > 0 ? tc : civC); continue; }
+            if (useM && !palisade) { const tn = ['', 'tower_stone', 'tower_brick', 'tower_concrete'][sty]; putM(tn, x0, tg, y0, tH * (sty === 3 ? 1.15 : 1.3) / TM[tn].h, 1, k, 0.95, tier > 0 ? tc : civC); continue; }
             set(towersM, 't', x0, tg, y0, tw, tH, tw, 0, mat.map(v => v * 0.95));
             set(towerCaps, 'tc', x0, tg + tH, y0, tw * 0.95, palisade ? tw * 0.9 : 0.05 + tier * 0.02, tw * 0.95, 0, tier > 0 ? tc : mat);
           }

@@ -139,3 +139,7 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
 - Town walls and towers use the designer's stone, brick and concrete models. Modern walls get half as many towers, set lower, so they don't look like a prison. Early-age palisades stay code-built.
 - Low graphics (and Auto when it drops to Low) keeps the old built-in shapes, because a big world has around 8,000 houses.
 - New test: `genesis3d/tests/towns3d.js` (needs http) shoots the biggest town of each age.
+
+## Patch 7.5: new concrete wall and tower (2026-12-12)
+- The designer's new concrete wall replaces the ribbed one: a solid panel with a plinth, a joint band, a coping cap and razor wire, built to be squeezed round a town. The matching guard tower has a cabin, a searchlight and a flag in the defence rank's colour.
+- The workarounds for the old pieces (extra-thick segments, short towers) are gone; modern walls still get half as many towers as older walls.
