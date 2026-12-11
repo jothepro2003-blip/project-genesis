@@ -1,0 +1,56 @@
+# Project Genesis: the goal
+
+## What this is
+Project Genesis is a god game. You watch nations rise, fight, trade and pray in a living world, and you are a god who shapes it with powers: miracles, disasters, blessings and wars. A rival god plays against you for the souls of the world.
+
+It started as a single web page. It now has a real 3D view as well.
+
+## Where we are (11 December 2026)
+- **`ProjectGenesis.html`**: the full game in flat 2D, the tested and stable version. Double-click it to play in a browser.
+- **`Genesis3D.html`**: the same game drawn in real 3D (Three.js): mountains, water, forests, towns, fields, clouds and armies. Clicks and powers work on the 3D ground. This is the new direction and is still being polished.
+- The player's verdict on the current game: "pretty good, runs pretty solidly, pretty fast."
+- The owner's verdict on 3D: much faster than 2D and looks much better. They plan to **stay with the browser version** (a desktop app now looks unneeded; a website later is likely).
+- 3D round 2 (11 December 2026), done:
+  - real-looking water;
+  - towns change with the nation's age (huts → gable houses and keeps → brick and domes → glass towers);
+  - walls grow, add towers and a second ring, and take the defence-rank colour as a town is fortified; a glowing ward from Diamond up;
+  - a gold ring and light beam on the selected town, rings round a selected nation's towns, a white ring under the mouse;
+  - every map mode works again; smooth borders with red war fronts;
+  - wagons, walkers and boats for caravans, settlers and migrants, sized to stay visible at any zoom;
+  - national walls and forts in 3D.
+
+## Where we're going
+The owner wants this to be **more than they ever hoped it could be**: it should look amazing and run smoothly, with the sky as the limit.
+
+1. **On the web.** The owner now prefers the browser version (a desktop app is on hold). Later it may go on a website.
+2. **The 3D look, finished everywhere:**
+   - real soldiers, ships, tanks and planes;
+   - 3D explosions, fire, lightning and nukes;
+   - event pins and effects in 3D (they are still flat 2D on top).
+3. **Atmosphere:** day and night, weather, glow, and quality settings so it runs on weaker computers too.
+4. **No lag, even late in the game and at top speed.** Move the simulation into a background thread (Web Worker) so drawing and clicking never wait for it.
+5. **A new look for the menus and panels** to match the 3D world.
+
+## How the owner likes to work
+- Explain things **plainly and simply**. No jargon; say what it means for the game.
+- **Be honest.** Report measured numbers, say what wasn't tested and what is still rough.
+- Show the work: send the playable file and screenshots after each round.
+- The owner play-tests and sends notes; each round answers those notes.
+
+---
+
+## For Claude: how to pick this up
+- **Read first:** `genesis-src/HANDOFF.md` explains how the game's code fits together. `README.md` is the round-by-round history with measurements.
+- **The 2D game (`genesis-src/`):**
+  - Plain JavaScript files, all global (no modules), joined into one page.
+  - Build order: util, world, data, sim, politics, economy, walls, powers, warfare, gods, render, twork, units, audio, ui, panels.
+  - `sh build.sh` writes `../ProjectGenesis.html` (needs Python 3).
+- **The 3D layer (`genesis3d/`):**
+  - `src/render3d.js` draws the world with Three.js. It takes over `drawWorld`, `s2w` and `w2s`, so the game's own camera, clicks and powers work on the 3D ground.
+  - Effects, pins and the brush ring are still drawn by the 2D canvas, on top of the 3D view.
+  - To build: `npm install`, then `sh build.sh`. This bundles the game's scripts from `../genesis-src/` together with the renderer into `../Genesis3D.html`.
+- **Keep the folder layout as it is:** `genesis-src/` and `genesis3d/` side by side. Each build script finds the other folder by that layout.
+- **Tests:** Playwright scripts in `genesis-src/tests/` and `genesis3d/tests/`, run with `node <name>.js`.
+  - The 3D tests start Chromium with SwiftShader (software graphics). Frame rates from them mean nothing for real hardware; on a real machine, measure with the in-game ` key readout.
+- **Desktop app:** the plan is to wrap the built page in Electron (or Tauri). The simulation runs the same in an app as in a browser. Real speed gains come from the Web Worker and the GPU renderer.
+- **Rule:** never put model names in the game files or the docs.

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Genesis — Civilization Simulator</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<canvas id="map"></canvas>
+<div id="top" class="panel">
+  <div class="brand"><svg class="logo" viewBox="0 0 64 64"><defs><radialGradient id="lg" cx="40%" cy="35%"><stop offset="0" stop-color="#9fe0ff"/><stop offset=".55" stop-color="#2f6fa8"/><stop offset="1" stop-color="#0d2342"/></radialGradient></defs><circle cx="32" cy="32" r="29" fill="url(#lg)" stroke="#e8c66a" stroke-width="2.5"/><path d="M14 26c6-4 10 2 15-1s4-9 11-8 8 7 12 9M12 40c7 2 9-4 15-2s6 8 13 6 9-6 13-4" fill="none" stroke="#8fcf6a" stroke-width="4" stroke-linecap="round"/><ellipse cx="32" cy="32" rx="29" ry="11" fill="none" stroke="#e8c66a" stroke-width="1.2" opacity=".7" transform="rotate(-20 32 32)"/></svg>PROJECT GENESIS</div>
+  <div class="date"><span id="dYear">Year 1</span><span id="dSeason">Spring</span></div>
+  <div id="speed"></div><span id="effSpd" title="Simulated years per second"></span>
+  <div id="modes"></div>
+  <div id="wstats"></div>
+  <div id="acts">
+    <button id="btnPins" class="on" title="Event pins: recent major events on the map (P)">📍</button>
+    <button id="btnLegend" class="on" title="Legend for the current map mode (L)">🧭</button>
+    <button id="btnCam" title="Chronicle Camera — follow major events (C)">🎥</button>
+    <button id="btnLabels" class="on" title="Nation names">🏷️</button>
+    <button id="btnClouds" class="on" title="Clouds">☁️</button>
+    <button id="btnBustle" title="Map bustle: how many caravans, migrants and event pins are drawn (B)">👥</button>
+    <button id="btnSave" title="Save world to this browser">💾</button>
+    <button id="btnLoad" title="Load a world: your last save, or a save file">📂</button>
+    <button id="btnNew" title="Create a new world">🌍</button>
+    <button id="btnPanels" title="Hide side panels for a clear view (Tab)">🗔</button>
+    <button id="btnFull" title="Fullscreen (F)">⛶</button>
+    <button id="btnHelp" title="Help (H)">❔</button>
+  </div>
+</div>
+<div id="tools" class="panel"></div>
+<div id="hint" class="panel"><span id="hintText"></span><span id="brushBox">Brush <input id="brushR" type="range" min="1" max="9" step="0.5" value="3"></span></div>
+<div id="side" class="panel">
+  <canvas id="minimap" title="Minimap — click or drag to move the view"></canvas>
+  <div id="tabs">
+    <button data-tab="world">🌍 World</button><button data-tab="nations">👑 Nations</button><button data-tab="wars">⚔️ Wars</button><button data-tab="faith">🕯️ Faiths</button><button data-tab="market" title="World market, prices, treasuries and works">💰 Market</button><button data-tab="god" title="Your Chosen People and the ledger of your divine deeds">✨ God</button><button data-tab="inspect">🔍 Inspect</button>
+  </div>
+  <div id="pbody"></div>
+</div>
+<div id="chronicle" class="panel">
+  <div id="chead"><span id="cname">Chronicle</span><span id="cviews"><button data-cv="now" title="What matters right now: ongoing wars, crises, faiths and the decade so far — updated every few seconds, never a flood">📰 Now</button><button data-cv="story" title="Your story: only what touches your people, your faith, the rival and its people">👑 Story</button><button data-cv="recent" title="Every recent event in the world, newest first">All</button><button data-cv="annals" title="Annals: every major event since the dawn of the world, kept forever">📜 Annals</button></span><button id="cExp" title="Expand / shrink the chronicle">⤢</button><button id="cCol" title="Collapse / restore">▾</button></div>
+  <div id="cfilters"></div>
+  <div id="cpill"></div>
+  <div id="clist"></div>
+</div>
+<div id="legend" class="panel"><div id="lhead"><span>Legend · <b id="lmode"></b></span><button id="lsym" title="Explain the map symbols">Map symbols</button><button id="lclose" title="Hide legend (L)">✕</button></div><div id="lbody"></div></div>
+<div id="toasts"></div>
+<div id="tip"></div>
+<div id="modal"></div>
+<div id="loading">THE WORLD TAKES SHAPE…</div>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+#gl3d { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+body.mode3d canvas#map { background: transparent; }
+#labels3d { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.l3d { position: absolute; left: 0; top: 0; white-space: nowrap; font: 600 12px/1.1 system-ui, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 6px rgba(0,0,0,.7); will-change: transform; }
+.l3d.nation { font: 800 17px/1 Georgia, serif; letter-spacing: .14em; text-transform: uppercase; text-shadow: 0 2px 4px rgba(0,0,0,.85), 0 0 14px rgba(0,0,0,.6); }
