@@ -1458,7 +1458,6 @@ function buildWarRoom() {
 // time the war room is opened. Parts are merged by material so the whole room is a few dozen draws. The room
 // lights itself (a soft glow in its own materials) so it can be bright while the map keeps its normal light.
 const roomGLB = { want: false, hall: null, table: null, props: null };
-let ROOM_GAIN = 1.1; const uRoomLift = { value: 0.72 }; // the v2 bake is graded dark; brighten it a touch and lift the shadows G3.roomLift = v => { uRoomLift.value = v; }; G3.roomGain = v => { ROOM_GAIN = v; if (warRoom && warRoom.userData.baked) warRoom.traverse(o => { if (o.isMesh && o.material.isMeshBasicMaterial && o.material.map) o.material.color.setScalar(v); }); };
 function loadRoom() {
   if (roomGLB.want || location.protocol === 'file:') return; roomGLB.want = true;
   for (const k of ['hall', 'table', 'props']) _gltf.load(ASSET_BASE + 'room_' + k + '.glb', g => { roomGLB[k] = g.scene; if (roomGLB.hall && roomGLB.table && roomGLB.props && G3.war) { if (warRoom) scene.remove(warRoom); warRoom = null; setWarRoom(true); } }, undefined, () => { G3.assets.failed.push('room_' + k); });
@@ -1467,7 +1466,7 @@ function mergeByMaterial(root, xf) { // -> [{ mat, geo }] one merged geometry pe
   root.updateMatrixWorld(true); const by = new Map();
   root.traverse(o => { if (!o.isMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material; const key = m.uuid;
     const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld); geo.applyMatrix4(xf);
-    for (const a of Object.keys(geo.attributes)) if (a !== 'position' && a !== 'normal' && !(a === 'uv' && m.map) && !(a === 'color' && /^team/i.test(m.name || ''))) geo.deleteAttribute(a);
+    for (const a of Object.keys(geo.attributes)) if (a !== 'position' && a !== 'normal' && !(a === 'uv' && m.map)) geo.deleteAttribute(a);
     const g2 = geo.index ? geo.toNonIndexed() : geo; if (!g2.attributes.normal) g2.computeVertexNormals();
     g2.computeBoundingBox(); if (!by.has(key)) by.set(key, { m, geos: [], boxes: [] }); const e = by.get(key); e.geos.push(g2); e.boxes.push(g2.boundingBox.clone()); });
   return [...by.values()].map(({ m, geos, boxes }) => ({ m, geo: mergeGeometries(geos), boxes }));
@@ -1565,13 +1564,8 @@ function buildWarRoomGLB() {
   uRoomC.value.set(W / 2, floorY, H / 2); uRoomK.value = k;
   const add = (root, xf) => { for (const { m, geo, boxes } of mergeByMaterial(root, xf)) {
     const name = (m.name || '').toLowerCase(), col = m.color ? m.color.clone() : new THREE.Color(0xaaaaaa);
-    if (/^warroom_/.test(name)) { // v2: the light is baked into the texture, so the room is drawn unlit
-      const mat = new THREE.MeshBasicMaterial({ map: m.map, side: m.side }); mat.color.setScalar(ROOM_GAIN);
-      // lift the shadows: the bake was graded dark, and its blacks hold the detail of the corners and the floor
-      mat.onBeforeCompile = sh => { sh.uniforms.uLift = uRoomLift; sh.fragmentShader = 'uniform float uLift;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(uLift));'); };
-      g.add(new THREE.Mesh(geo, mat)); g.userData.baked = true; continue; }
     const mat = new THREE.MeshStandardMaterial({ color: col, roughness: m.roughness != null ? m.roughness : 0.8, metalness: m.metalness || 0, map: m.map || null, side: m.side });
-    if (name === 'team') { const c = civs[teamN++ % Math.max(1, civs.length)]; if (c && c.color) mat.color.setRGB(lin(c.color[0]), lin(c.color[1]), lin(c.color[2])); mat.side = THREE.DoubleSide; if (geo.attributes.color) mat.vertexColors = true; }
+    if (name === 'team') { const c = civs[teamN++ % Math.max(1, civs.length)]; if (c && c.color) mat.color.setRGB(lin(c.color[0]), lin(c.color[1]), lin(c.color[2])); mat.side = THREE.DoubleSide; }
     if (name === 'window') { mat.emissive.set(0xfff2dc); mat.emissiveIntensity = 1.3; }
     else if (name === 'flame') { mat.emissive.set(0xffb050); mat.emissiveIntensity = 2.5; geo.computeBoundingBox(); }
     else { mat.emissive.copy(mat.color); mat.emissiveIntensity = ROOM_KIND[m.name] === 2 ? 0.05 : 0.2; } // a little warm bounce light; the rest comes from the lights
@@ -1583,13 +1577,7 @@ function buildWarRoomGLB() {
   } };
   const xfRoom = new THREE.Matrix4().compose(new THREE.Vector3(W / 2, floorY, H / 2), new THREE.Quaternion(), new THREE.Vector3(k, k, k));
   const xfTable = new THREE.Matrix4().compose(new THREE.Vector3(W / 2, top, H / 2), new THREE.Quaternion(), new THREE.Vector3(k, k, (H / 0.66)));
-  const props = roomGLB.props.clone(), sz = (H / 0.66) / k; // how much the table is stretched front to back, in room units
-  { const ctr = o => { o.geometry.computeBoundingBox(); return o.geometry.boundingBox.getCenter(new THREE.Vector3()); }, cand = [];
-    props.traverse(o => { if (!o.isMesh) return; const c = ctr(o);
-      if (/^candle_table/i.test(o.name)) { o.position.z += c.z * (sz - 1); cand.push(c); }
-      else if (/^chair_0[1-6]/i.test(o.name)) o.position.z += Math.sign(c.z) * (sz - 1) * 0.63; });
-    props.traverse(o => { if (!o.isMesh || !/^flame/i.test(o.name)) return; const c = ctr(o); if (cand.some(d => Math.hypot(d.x - c.x, d.z - c.z) < 0.08)) o.position.z += c.z * (sz - 1); }); }
-  add(roomGLB.hall, xfRoom); add(roomGLB.table, xfTable); add(props, xfRoom);
+  add(roomGLB.hall, xfRoom); add(roomGLB.table, xfTable); add(roomGLB.props, xfRoom);
   // warm candle light at the four table candlesticks
   const lights = [];
   for (const [x, z] of [[-0.7, -0.53], [0.7, -0.53], [-0.7, 0.53], [0.7, 0.53]]) { const L = new THREE.PointLight(0xffa04a, 260, k * 1.2, 1.6); L.position.set(W / 2 + x * k, floorY + 0.75 * k, H / 2 + z * k); g.add(L); lights.push(L); }
