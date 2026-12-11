@@ -50273,20 +50273,25 @@ void main() {
     const sea = [0.5, 0.52, 0.42], sand = [0.72, 0.64, 0.46], grass2 = [0.32, 0.42, 0.16], forest = [0.16, 0.27, 0.1], rock = [0.45, 0.42, 0.38], snow = [0.86, 0.87, 0.88];
     const seed = (G.seed || 1) | 0;
     for (let k = 0; k < N; k++) {
-      const t = hash2(k, seed + 3), side = Math.floor(t * 4), along = hash2(k, seed + 5), out = 6 + Math.pow(hash2(k, seed + 7), 1.4) * S * 0.75;
-      let cx, cz;
-      if (side === 0) {
-        cx = along * (Wt + S) - S / 2;
+      const out = 6 + Math.pow(hash2(k, seed + 7), 1.4) * S * 0.75, P = 2 * (Wt + Ht);
+      let u = (k + 0.15 + hash2(k, seed + 3) * 0.7) / N * P, cx, cz;
+      if (u < Wt) {
+        cx = u;
         cz = -out;
-      } else if (side === 1) {
-        cx = along * (Wt + S) - S / 2;
-        cz = Ht + out;
-      } else if (side === 2) {
-        cx = -out;
-        cz = along * Ht;
-      } else {
+      } else if ((u -= Wt) < Ht) {
         cx = Wt + out;
-        cz = along * Ht;
+        cz = u;
+      } else if ((u -= Ht) < Wt) {
+        cx = Wt - u;
+        cz = Ht + out;
+      } else {
+        u -= Wt;
+        cx = -out;
+        cz = Ht - u;
+      }
+      if (hash2(k, seed + 13) < 0.2) {
+        cx += Math.sign(cx - Wt / 2) * out * 0.7;
+        cz += Math.sign(cz - Ht / 2) * out * 0.7;
       }
       const r = 3 + Math.pow(hash2(k, seed + 9), 2) * (S * 0.16) * (0.5 + out / S), g = 28;
       const geo2 = new PlaneGeometry(r * 2.6, r * 2.6, g, g);

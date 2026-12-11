@@ -1805,8 +1805,11 @@ function buildFarLands() {
   const seed = (G.seed || 1) | 0;
   for (let k = 0; k < N; k++) {
     // a spot on a ring round the map, far enough out to be clearly outside it
-    const t = hash2(k, seed + 3), side = Math.floor(t * 4), along = hash2(k, seed + 5), out = 6 + Math.pow(hash2(k, seed + 7), 1.4) * S * 0.75;
-    let cx, cz; if (side === 0) { cx = along * (Wt + S) - S / 2; cz = -out; } else if (side === 1) { cx = along * (Wt + S) - S / 2; cz = Ht + out; } else if (side === 2) { cx = -out; cz = along * Ht; } else { cx = Wt + out; cz = along * Ht; }
+    // spread evenly round the whole map, corners included, so every way the camera turns has land on the horizon
+    const out = 6 + Math.pow(hash2(k, seed + 7), 1.4) * S * 0.75, P = 2 * (Wt + Ht);
+    let u = ((k + 0.15 + hash2(k, seed + 3) * 0.7) / N) * P, cx, cz;
+    if (u < Wt) { cx = u; cz = -out; } else if ((u -= Wt) < Ht) { cx = Wt + out; cz = u; } else if ((u -= Ht) < Wt) { cx = Wt - u; cz = Ht + out; } else { u -= Wt; cx = -out; cz = Ht - u; }
+    if (hash2(k, seed + 13) < 0.2) { cx += Math.sign(cx - Wt / 2) * out * 0.7; cz += Math.sign(cz - Ht / 2) * out * 0.7; } // some drift out past the corners
     const r = 3 + Math.pow(hash2(k, seed + 9), 2) * (S * 0.16) * (0.5 + out / S), g = 28;
     const geo = new THREE.PlaneGeometry(r * 2.6, r * 2.6, g, g); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), hk = Math.min(HMAX * 0.6, 0.8 + r * 0.12) * (0.6 + hash2(k, seed + 11) * 0.8);

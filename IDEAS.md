@@ -17,7 +17,10 @@ Marks: ★ = you love it · ? = maybe, decide later · (designer) = needs models
 1. ✔ **Remove outposts** (done 2026-12-12).
 2. ✔ **Remove national walls** (done 2026-12-12; towns keep their own walls, towers and siege trains).
 3. ✔ **Towns from the designer's models** (Patch 7.4; High and Ultra only, Low keeps the built-in shapes): huts → timber → stone → brick → apartments → skyscrapers by age; castles, cathedrals, temples and factories as landmarks; the designer's walls and towers ring the town by its Fortify level.
-4. **Neighbouring towns merge into one city mass** (looks only; the simulation stays the same).
+4. ⏸ **Neighbouring towns merge into one city mass**: on hold (2026-12-12). The user's view: the real problem is too many cities on the map, so fix that first (see below).
+7. ✔ **Islands on every side of the map** (Patch 7.6): they were placed on a random side each, so one side could be bare when you turned round; now spread evenly round the whole map, corners included.
+8. **Fewer cities**: a medium world at year 300 has about 280 cities. Cities keep a minimum gap from each other (5.6 tiles on medium); about 8 would roughly halve the count. Gameplay change, so test balance (wars, provinces, nation cap) after.
+9. **World generation**: high plateaus a kingdom can sit on above the rest (cliffs round them, ramps or passes in), and better-looking mountains (sharper ridges, rock faces on steep slopes, snow that follows the shape instead of a flat height line).
 5. Start **day and night** (see below).
 6. ✔ **War Room touch-up** (done 2026-12-12): painted-on wood grain, veined marble, woven carpet with a diamond lattice, engraved and tarnished gold, stone blocks, plaster and leather; real reflections on metal and marble; light pools round the table and the hall falls into warm shadow; sunbeams with drifting dust through the back windows; chairs and table cast shadows. Same model, no extra triangles. Next step if it still isn't enough: small texture images from the designer.
 

@@ -143,3 +143,7 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
 ## Patch 7.5: new concrete wall and tower (2026-12-12)
 - The designer's new concrete wall replaces the ribbed one: a solid panel with a plinth, a joint band, a coping cap and razor wire, built to be squeezed round a town. The matching guard tower has a cabin, a searchlight and a flag in the defence rank's colour.
 - The workarounds for the old pieces (extra-thick segments, short towers) are gone; modern walls still get half as many towers as older walls.
+
+## Patch 7.6: islands all the way round (2026-12-12)
+- The islands beyond the map edge are spread evenly round all four sides and the corners, so the horizon has land whichever way the camera turns.
+- Removed the unused screenshots folder.
