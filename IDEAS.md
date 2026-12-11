@@ -16,7 +16,7 @@ Marks: ★ = you love it · ? = maybe, decide later · (designer) = needs models
 ## Tomorrow's agenda
 1. ✔ **Remove outposts** (done 2026-12-12).
 2. ✔ **Remove national walls** (done 2026-12-12; towns keep their own walls, towers and siege trains).
-3. **Towns from the designer's models:** huts → timber → stone → brick → apartments → skyscrapers by age; castles, cathedrals, temples and factories as landmarks; the designer's walls and towers ring the town by its Fortify level.
+3. ✔ **Towns from the designer's models** (Patch 7.4; High and Ultra only, Low keeps the built-in shapes): huts → timber → stone → brick → apartments → skyscrapers by age; castles, cathedrals, temples and factories as landmarks; the designer's walls and towers ring the town by its Fortify level.
 4. **Neighbouring towns merge into one city mass** (looks only; the simulation stays the same).
 5. Start **day and night** (see below).
 6. ✔ **War Room touch-up** (done 2026-12-12): painted-on wood grain, veined marble, woven carpet with a diamond lattice, engraved and tarnished gold, stone blocks, plaster and leather; real reflections on metal and marble; light pools round the table and the hall falls into warm shadow; sunbeams with drifting dust through the back windows; chairs and table cast shadows. Same model, no extra triangles. Next step if it still isn't enough: small texture images from the designer.
@@ -57,7 +57,7 @@ The playable world fades into the sea and into out-of-reach lands; on the bigger
 - Fewer numbers on screen; every number shown must matter.
 
 ## Looks
-- **The designer's models still to put in:** houses (hut, timber, stone, brick, apartment), landmarks (castle, cathedral, temple, factory, skyscraper), towers and walls (stone, brick, concrete), resources (mine, quarry, lumber camp, windmill, oil well), carts (horse, ox, wagon), walker, truck, aircraft (biplane, fighter, bomber, jet, helicopter, airship), trees (pine, oak, palm, jungle), rocks.
+- **The designer's models still to put in:** resources (mine, quarry, lumber camp, windmill, oil well), carts (horse, ox, wagon), walker, truck, aircraft (biplane, fighter, bomber, jet, helicopter, airship), trees (pine, oak, palm, jungle), rocks.
 - Propellers and rotors spin (the designer named them `spin`).
 - The 3D look is less unified than the 2D look right now; it should come together as the designer's models replace the code-built shapes.
 - Ultra graphics can keep growing: more grass, better water, more detail up close.

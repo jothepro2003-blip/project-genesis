@@ -132,3 +132,10 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
 ## Patch 7.3: no more national walls or outposts (2026-12-12)
 - Nations no longer build walls along their borders or forts on the frontier; walls and forts in old saves vanish in the first year. The Outpost power is gone from the toolbar, the Age of Dawn and the steward.
 - Towns keep their own walls, Fortify, towers and siege trains. The yearly wall pass no longer scans every tile, so it costs less.
+
+## Patch 7.4: towns from the designer's models (2026-12-12)
+- On High and Ultra, towns are now built from the designer's models. Houses change with the age: huts, then timber, stone, brick, and apartment blocks in the middle of modern towns, with towers at the heart of big cities in the last age.
+- Each town has one landmark at its centre: a temple in early ages, then a castle for capitals and a cathedral (or a factory in the industrial age) for other towns, and a skyscraper in the modern age. Houses make room around it. Roofs take a little of the nation's colour.
+- Town walls and towers use the designer's stone, brick and concrete models. Modern walls get half as many towers, set lower, so they don't look like a prison. Early-age palisades stay code-built.
+- Low graphics (and Auto when it drops to Low) keeps the old built-in shapes, because a big world has around 8,000 houses.
+- New test: `genesis3d/tests/towns3d.js` (needs http) shoots the biggest town of each age.
