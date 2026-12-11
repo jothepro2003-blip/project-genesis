@@ -472,6 +472,16 @@ body.mode3d canvas#map { background: transparent; }
 #labels3d { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .l3d { position: absolute; left: 0; top: 0; white-space: nowrap; font: 600 12px/1.1 system-ui, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 6px rgba(0,0,0,.7); will-change: transform; }
 .l3d.nation { font: 800 17px/1 Georgia, serif; letter-spacing: .14em; text-transform: uppercase; text-shadow: 0 2px 4px rgba(0,0,0,.85), 0 0 14px rgba(0,0,0,.6); }
+
+.l3d.city { background: rgba(14,16,20,.62); border-left: 3px solid #999; border-radius: 4px; padding: 2px 5px 2px 4px; text-align: left; line-height: 1.15; }
+.l3d.city b { font-weight: 700; }
+.l3d.city .pp { display: block; font: 600 10.5px/1.2 system-ui, sans-serif; color: #e8dcc0; }
+.l3d.city .pp i { display: inline-block; height: 4px; margin-right: 4px; vertical-align: middle; border-radius: 2px; background: repeating-linear-gradient(90deg, #f0d88a 0 3px, transparent 3px 5px); }
+.l3d.city.mine { background: rgba(48,36,8,.78); box-shadow: 0 0 0 1px rgba(255,214,110,.75), 0 0 10px rgba(255,190,60,.35); color: #ffe6a0; }
+.l3d.city.war { box-shadow: 0 0 0 1px rgba(230,80,60,.6); }
+.l3d.city.sieged { box-shadow: 0 0 0 1px #ff5a40, 0 0 10px rgba(255,70,40,.6); }
+.l3d.nation.mine { text-shadow: 0 0 2px #000, 0 0 12px rgba(255,200,80,.9), 0 2px 4px rgba(0,0,0,.85); }
+.l3d.nation.small { font-size: 13px; opacity: .85; }
 </style>
 </head>
 <body>
@@ -28626,6 +28636,19 @@ window.addEventListener('load', () => {
       return data;
     }
   };
+  var AmbientLight = class extends Light {
+    /**
+     * Constructs a new ambient light.
+     *
+     * @param {(number|Color|string)} [color=0xffffff] - The light's color.
+     * @param {number} [intensity=1] - The light's strength/intensity.
+     */
+    constructor(color, intensity) {
+      super(color, intensity);
+      this.isAmbientLight = true;
+      this.type = "AmbientLight";
+    }
+  };
   var InstancedBufferGeometry = class extends BufferGeometry {
     /**
      * Constructs a new instanced buffer geometry.
@@ -41640,12 +41663,9 @@ void main() {
   var _ovKey = "";
   var _ovUrgent = "";
   var _lastCompose = 0;
-  var _selMask = null;
   var _polVer = 0;
   var _fillCv = null;
   var _fillKey = "";
-  var _glowCv = null;
-  var _glowKey = "";
   function selCivId() {
     if (!R.sel) return -1;
     if (R.sel.type === "civ") return R.sel.id;
@@ -41655,10 +41675,60 @@ void main() {
     }
     return -1;
   }
+  var _glows = [{}, {}];
+  function civGlow(slot, civ, rgb, fill, CW, CH, S) {
+    const G_ = _glows[slot];
+    if (!G_.cv || G_.cv.width !== CW) {
+      G_.cv = document.createElement("canvas");
+      G_.cv.width = CW;
+      G_.cv.height = CH;
+      G_.key = "";
+    }
+    const gk = civ + "|" + Math.floor(_polVer / 4);
+    if (gk === G_.key) return G_.cv;
+    G_.key = gk;
+    if (!G_.mask || G_.mask.width !== Wt) {
+      G_.mask = document.createElement("canvas");
+      G_.mask.width = Wt;
+      G_.mask.height = Ht;
+    }
+    const mc = G_.mask.getContext("2d"), img = mc.createImageData(Wt, Ht);
+    for (let i = 0; i < Wt * Ht; i++) {
+      const o = M.owner[i];
+      if (o < 0 || isWater(i)) continue;
+      const c = cityMap.get(o);
+      if (c && c.civ === civ) {
+        img.data[i * 4] = rgb[0];
+        img.data[i * 4 + 1] = rgb[1];
+        img.data[i * 4 + 2] = rgb[2];
+        img.data[i * 4 + 3] = 255;
+      }
+    }
+    mc.putImageData(img, 0, 0);
+    const gc = G_.cv.getContext("2d");
+    gc.globalCompositeOperation = "source-over";
+    gc.clearRect(0, 0, CW, CH);
+    gc.imageSmoothingEnabled = true;
+    gc.filter = "blur(" + (S * 0.5).toFixed(1) + "px)";
+    gc.globalAlpha = 1;
+    gc.drawImage(G_.mask, 0, 0, CW, CH);
+    gc.drawImage(G_.mask, 0, 0, CW, CH);
+    gc.globalCompositeOperation = "destination-out";
+    gc.filter = "blur(" + (S * 0.15).toFixed(1) + "px)";
+    gc.globalAlpha = 0.9;
+    gc.drawImage(G_.mask, 0, 0, CW, CH);
+    gc.globalCompositeOperation = "source-over";
+    gc.globalAlpha = fill;
+    gc.filter = "blur(" + (S * 0.3).toFixed(1) + "px)";
+    gc.drawImage(G_.mask, 0, 0, CW, CH);
+    gc.filter = "none";
+    gc.globalAlpha = 1;
+    return G_.cv;
+  }
   function drawTerritory(force) {
     if (!terrCanvas) return;
     const sel = selCivId(), mode = R.mode, eco = mode === "economy", now = performance.now();
-    const urgent = (mode !== "political" && mode !== "terrain" ? R.ovVer : 0) + "|" + sel + "|" + mode;
+    const urgent = (mode !== "political" && mode !== "terrain" ? R.ovVer : 0) + "|" + sel + "|" + mode + "|" + G.patron;
     const due = now - _lastCompose > (UI.speed >= 3 ? 2e3 : 1100);
     if (!force && urgent === _ovUrgent && !due) return;
     const _t0 = performance.now();
@@ -41735,55 +41805,13 @@ void main() {
       }
       ctx.setLineDash([]);
     }
-    if (sel >= 0) {
-      if (!_glowCv || _glowCv.width !== CW) {
-        _glowCv = document.createElement("canvas");
-        _glowCv.width = CW;
-        _glowCv.height = CH;
-        _glowKey = "";
-      }
-      const gk = sel + "|" + Math.floor(_polVer / 4);
-      if (gk !== _glowKey) {
-        _glowKey = gk;
-        if (!_selMask || _selMask.width !== Wt) {
-          _selMask = document.createElement("canvas");
-          _selMask.width = Wt;
-          _selMask.height = Ht;
-        }
-        const mc = _selMask.getContext("2d"), img = mc.createImageData(Wt, Ht);
-        for (let i = 0; i < Wt * Ht; i++) {
-          const o = M.owner[i];
-          if (o < 0 || isWater(i)) continue;
-          const c = cityMap.get(o);
-          if (c && c.civ === sel) {
-            img.data[i * 4] = 255;
-            img.data[i * 4 + 1] = 236;
-            img.data[i * 4 + 2] = 170;
-            img.data[i * 4 + 3] = 255;
-          }
-        }
-        mc.putImageData(img, 0, 0);
-        const gc = _glowCv.getContext("2d");
-        gc.globalCompositeOperation = "source-over";
-        gc.clearRect(0, 0, CW, CH);
-        gc.imageSmoothingEnabled = true;
-        gc.filter = "blur(" + (S * 0.5).toFixed(1) + "px)";
-        gc.globalAlpha = 1;
-        gc.drawImage(_selMask, 0, 0, CW, CH);
-        gc.drawImage(_selMask, 0, 0, CW, CH);
-        gc.globalCompositeOperation = "destination-out";
-        gc.filter = "blur(" + (S * 0.15).toFixed(1) + "px)";
-        gc.globalAlpha = 0.9;
-        gc.drawImage(_selMask, 0, 0, CW, CH);
-        gc.globalCompositeOperation = "source-over";
-        gc.globalAlpha = 0.16;
-        gc.filter = "blur(" + (S * 0.3).toFixed(1) + "px)";
-        gc.drawImage(_selMask, 0, 0, CW, CH);
-        gc.filter = "none";
-        gc.globalAlpha = 1;
-      }
-      ctx.drawImage(_glowCv, 0, 0);
+    const me = G.patron >= 0 && G.civs[G.patron] && G.civs[G.patron].alive ? G.patron : -1;
+    if (me >= 0 && me !== sel) {
+      const gl = civGlow(0, me, [255, 200, 60], 0.12, CW, CH, S);
+      ctx.drawImage(gl, 0, 0);
+      ctx.drawImage(gl, 0, 0);
     }
+    if (sel >= 0) ctx.drawImage(civGlow(1, sel, [255, 236, 170], 0.16, CW, CH, S), 0, 0);
     terrTex.needsUpdate = true;
   }
   function updateDepthTex() {
@@ -42734,17 +42762,18 @@ void main() {
       transparent: true,
       depthWrite: false,
       fog: false,
-      uniforms: { uTex: { value: puffTexture() }, uWind: { value: 0 }, uSpan: { value: Wt * 1.3 }, uX0: { value: -Wt * 0.15 }, uOp: { value: 0.6 }, uSun: { value: new Vector3(0.6, 0.62, 0.38) } },
-      vertexShader: `attribute vec3 aPos; attribute float aSize; attribute float aShade; uniform float uWind; uniform float uSpan; uniform float uX0; varying vec2 vUv; varying float vSh;
+      uniforms: { uTex: { value: puffTexture() }, uWind: { value: 0 }, uSpan: { value: Wt * 1.3 }, uX0: { value: -Wt * 0.15 }, uOp: { value: 0.6 }, uWar: { value: 0 }, uMap: { value: new Vector2(Wt, Ht) }, uSun: { value: new Vector3(0.6, 0.62, 0.38) } },
+      vertexShader: `attribute vec3 aPos; attribute float aSize; attribute float aShade; uniform float uWind; uniform float uSpan; uniform float uX0; uniform float uWar; uniform vec2 uMap; varying vec2 vUv; varying float vSh; varying float vEdge;
       void main(){ vec3 c = aPos; c.x = uX0 + mod(c.x - uX0 + uWind, uSpan);
         vec4 mv = viewMatrix*vec4(c, 1.0); float a = aSize*7.3; float ca = cos(a), sa = sin(a);
         vec2 q = vec2(position.x*ca - position.y*sa, position.x*sa + position.y*ca);
-        mv.xy += q*aSize*2.2; vUv = uv; vSh = aShade; gl_Position = projectionMatrix*mv; }`,
-      fragmentShader: `uniform sampler2D uTex; uniform float uOp; varying vec2 vUv; varying float vSh;
+        mv.xy += q*aSize*2.2; vUv = uv;
+        float ed = min(min(c.x, uMap.x - c.x), min(c.z, uMap.y - c.z)); vEdge = mix(1.0, smoothstep(0.0, 6.0, ed), uWar); vSh = aShade; gl_Position = projectionMatrix*mv; }`,
+      fragmentShader: `uniform sampler2D uTex; uniform float uOp; varying vec2 vUv; varying float vSh; varying float vEdge;
       void main(){ float a = texture2D(uTex, vUv).a; if (a < 0.01) discard;
         float lit = clamp(vSh*0.7 + vUv.y*0.5, 0.0, 1.0);
         vec3 c = mix(vec3(0.5, 0.54, 0.6), vec3(1.0, 0.97, 0.92), lit);
-        gl_FragColor = vec4(c, a*uOp);
+        gl_FragColor = vec4(c, a*uOp*vEdge);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -42758,7 +42787,8 @@ void main() {
   function updateClouds(dt, zoomT) {
     const op = clamp2(1 - zoomT * 1.8, 0, 1) * 0.75;
     clouds.material.uniforms.uOp.value = op;
-    clouds.visible = op > 0.02 && !G3.war;
+    clouds.visible = op > 0.02;
+    clouds.material.uniforms.uWar.value = G3.war ? 1 : 0;
     cloudData.wind += 0.35 * dt * (UI.speed ? 1 + UI.speed * 0.5 : 0.6);
     clouds.material.uniforms.uWind.value = cloudData.wind;
   }
@@ -42878,13 +42908,15 @@ void main() {
   }
   function colGeo(g, c) {
     g = g.index ? g.toNonIndexed() : g;
-    const n = g.attributes.position.count, a = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      a[i * 3] = c[0];
-      a[i * 3 + 1] = c[1];
-      a[i * 3 + 2] = c[2];
+    if (c) {
+      const n = g.attributes.position.count, a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        a[i * 3] = c[0];
+        a[i * 3 + 1] = c[1];
+        a[i * 3 + 2] = c[2];
+      }
+      g.setAttribute("color", new BufferAttribute(a, 3));
     }
-    g.setAttribute("color", new BufferAttribute(a, 3));
     if (g.attributes.uv) g.deleteAttribute("uv");
     if (!g.attributes.normal) g.computeVertexNormals();
     return g;
@@ -43393,7 +43425,7 @@ void main() {
     add(new BoxGeometry(SW, 10, SH), dark, W / 2, top - depth - 5.2, H / 2);
     const R2 = Math.max(W, H) * 1.6, floorY = -40;
     const stoneM = new MeshStandardMaterial({ map: stoneTex([R2 / 18, 3]), roughness: 0.95 });
-    const floor = new Mesh(new PlaneGeometry(R2 * 3, R2 * 3), new MeshStandardMaterial({ map: stoneTex([R2 / 10, R2 / 10]), roughness: 0.9, color: 10129024 }));
+    const floor = new Mesh(new PlaneGeometry(R2 * 3, R2 * 3), new MeshStandardMaterial({ map: stoneTex([R2 / 10, R2 / 10]), roughness: 0.9, color: 15129804 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(W / 2, floorY, H / 2);
     g.add(floor);
@@ -43402,6 +43434,22 @@ void main() {
       wall.position.set(W / 2 + Math.sin(a) * R2, floorY + 70, H / 2 + Math.cos(a) * R2);
       wall.rotation.y = a + Math.PI;
       g.add(wall);
+    }
+    g.add(new AmbientLight(16773340, 0.85));
+    const fill = new DirectionalLight(14477040, 0.9);
+    fill.position.set(W / 2 - R2 * 0.6, floorY + 300, H / 2 + R2 * 0.4);
+    fill.target.position.set(W / 2, floorY, H / 2);
+    g.add(fill);
+    g.add(fill.target);
+    const winM = new MeshBasicMaterial({ color: 14674162, fog: false });
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 2, nx = Math.sin(a), nz = Math.cos(a);
+      for (const t of [-0.55, 0, 0.55]) {
+        const w = new Mesh(new PlaneGeometry(10, 46), winM);
+        w.position.set(W / 2 + nx * (R2 - 0.8) + nz * t * R2, floorY + 92, H / 2 + nz * (R2 - 0.8) - nx * t * R2);
+        w.rotation.y = a + Math.PI;
+        g.add(w);
+      }
     }
     const civs = (G.civs || []).filter((c) => c && c.alive !== false).slice(0, 8);
     civs.forEach((c, i) => {
@@ -43454,19 +43502,19 @@ void main() {
     }
     if (warRoom) warRoom.visible = G3.war;
     sky.visible = !G3.war;
-    if (clouds) clouds.visible = !G3.war;
+    if (farLands) farLands.visible = !G3.war;
     const pad = Math.max(Wt, Ht) * 3;
     water.scale.set(G3.war ? Wt / (Wt + pad * 2) : 1, 1, G3.war ? Ht / (Ht + pad * 2) : 1);
     water.position.set(G3.war ? Wt / 2 * (1 - Wt / (Wt + pad * 2)) : 0, 0, G3.war ? Ht / 2 * (1 - Ht / (Ht + pad * 2)) : 0);
-    scene.fog.color.set(G3.war ? 1182728 : 11845832);
-    scene.background = G3.war ? new Color(788486) : null;
-    hemi.color.set(G3.war ? 10126960 : 11781076);
-    hemi.groundColor.set(G3.war ? 2759184 : 4865836);
-    hemi.intensity = G3.war ? 0.75 : 1.05;
-    sun.color.set(G3.war ? 16766888 : 16770756);
-    sun.intensity = G3.war ? 1.9 : 2.15;
-    waterMat.uniforms.uSkyTop.value.set(G3.war ? 2760212 : 5205388);
-    waterMat.uniforms.uSkyHor.value.set(G3.war ? 5914672 : 11845832);
+    scene.fog.color.set(G3.war ? 6969928 : 11845832);
+    scene.background = G3.war ? new Color(4865586) : null;
+    hemi.color.set(G3.war ? 13153434 : 11781076);
+    hemi.groundColor.set(G3.war ? 5916210 : 4865836);
+    hemi.intensity = G3.war ? 1.15 : 1.05;
+    sun.color.set(G3.war ? 16769720 : 16770756);
+    sun.intensity = G3.war ? 2.1 : 2.15;
+    waterMat.uniforms.uSkyTop.value.set(G3.war ? 4083816 : 5205388);
+    waterMat.uniforms.uSkyHor.value.set(G3.war ? 9074272 : 11845832);
     const b = document.querySelector("#compass3d [data-war]");
     if (b) b.classList.toggle("on", G3.war);
   }
@@ -43534,25 +43582,56 @@ void main() {
     let n = 0;
     const showCities = UI.labels !== false;
     const cands = [];
-    if (z < 14) for (const L of (G3.nations || []).slice().sort((a, b) => b.n - a.n)) {
+    const me = G.patron >= 0 && G.civs[G.patron] && G.civs[G.patron].alive ? G.patron : -1;
+    for (const L of (G3.nations || []).slice().sort((a, b) => (b.civ === me) - (a.civ === me) || b.n - a.n)) {
       const civ = G.civs[L.civ];
       if (!civ || !civ.alive || L.n < 6) continue;
-      cands.push({ x: L.x, y: L.y, h: 1.2, t: civ.name, cls: "nation", col: civ.colorStr });
+      if (z >= 14 && L.civ !== me) continue;
+      if (z >= 24) continue;
+      cands.push({ x: L.x, y: L.y, h: 1.2, t: (L.civ === me ? "\u2605 " : "") + civ.name, cls: "nation" + (L.civ === me ? " mine" : "") + (z >= 14 ? " small" : ""), col: civ.colorStr });
     }
     if (showCities) for (const c of G.cities) {
-      const big = c.pop > (z < 6 ? 1e9 : z < 10 ? 6e3 : z < 16 ? 1500 : 0);
-      if (!big) continue;
-      cands.push({ x: c.x + 0.5, y: c.y + 0.5, h: 0.75, t: c.name, cls: "city", col: null, pop: c.pop });
+      const civ = G.civs[c.civ], mine = c.civ === me, war = civ && civ._atWar;
+      const lim = z < 6 ? mine ? 9e3 : 1e9 : z < 10 ? mine || war ? 3e3 : 6e3 : z < 16 ? mine || war ? 0 : 1500 : 0;
+      if (!(c.pop > lim)) continue;
+      const pips = Math.max(1, Math.min(5, Math.round(Math.log10(Math.max(10, c.pop)) - 1.5)));
+      const sieged = G.tick - (c.besieged || -99) < 3, cap = civ && civ.capital === c.id;
+      const t = (mine ? "\u2605 " : "") + (cap ? "\u265B " : "") + c.name + (sieged ? " \u2694" : "");
+      const showPop = z >= 8 || mine;
+      const key = t + "|" + (showPop ? fmt(c.pop) : "") + "|" + pips;
+      cands.push({ pr: c.pop * (mine ? 3 : 1) * (cap ? 4 : 1) * (sieged ? 4 : 1), w: Math.max(t.length * 7, showPop ? 70 : 0) + 16, hh: showPop ? 30 : 18, x: c.x + 0.5, y: c.y + 0.5, h: 0.75, t: key, html: "<b>" + t.replace(/</g, "&lt;") + "</b>" + (showPop ? '<span class="pp"><i style="width:' + pips * 5 + 'px"></i>\u{1F465} ' + fmt(c.pop) + "</span>" : ""), cls: "city" + (mine ? " mine" : "") + (sieged ? " sieged" : war ? " war" : ""), col: null, bd: civ ? civ.colorStr : "" });
     }
+    cands.forEach((L, i) => {
+      if (L.pr === void 0) {
+        L.pr = 1e12 - i;
+        L.w = L.t.length * (z >= 14 ? 10 : 13);
+        L.hh = 20;
+      }
+    });
+    cands.sort((a, b) => b.pr - a.pr);
+    const placed = [];
     for (const L of cands) {
       if (n >= 140) break;
       tmpV.set(L.x, hAt(L.x, L.y) + L.h, L.y).project(camera);
       if (tmpV.z > 1 || tmpV.x < -1.1 || tmpV.x > 1.1 || tmpV.y < -1.1 || tmpV.y > 1.1) continue;
       const sx = (tmpV.x * 0.5 + 0.5) * W, sy = (-tmpV.y * 0.5 + 0.5) * H;
+      const bx0 = sx - L.w / 2, bx1 = sx + L.w / 2, by0 = sy - L.hh, by1 = sy;
+      let hit = false;
+      for (const q of placed) if (bx0 < q[2] && bx1 > q[0] && by0 < q[3] && by1 > q[1]) {
+        hit = true;
+        break;
+      }
+      if (hit) continue;
+      placed.push([bx0 - 3, by0 - 2, bx1 + 3, by1 + 2]);
       const el = label(n++);
       if (el._t !== L.t) {
-        el.textContent = L.t;
+        if (L.html) el.innerHTML = L.html;
+        else el.textContent = L.t;
         el._t = L.t;
+      }
+      if (L.bd !== void 0 && el._bd !== L.bd) {
+        el.style.borderLeftColor = L.bd;
+        el._bd = L.bd;
       }
       el.className = "l3d " + L.cls;
       el.style.display = "";
@@ -43570,7 +43649,7 @@ void main() {
     const dist = viewH / (cam.z * 2 * Math.tan(FOV * Math.PI / 360));
     const zoomT = smooth(Math.log(minZoom() + 0.01), Math.log(22), Math.log(cam.z));
     const tilt = clamp2(0.32 + zoomT * 0.55 + tiltAdj, 0.05, 1.22);
-    uWash.value = 1 - smooth(0, 0.7, zoomT) * 0.85;
+    uWash.value = 1 - smooth(0, 0.7, zoomT) * 0.62;
     G3.zoomT = zoomT;
     uLine.value = 1 - smooth(0.45, 0.95, zoomT) * 0.5;
     const tx = cam.x, tz = cam.y, ty = Math.max(0, hGrid(tx - 0.5, tz - 0.5)) * 0.6;
@@ -43584,8 +43663,8 @@ void main() {
     camera.updateProjectionMatrix();
     sky.position.copy(camera.position);
     sky.scale.setScalar(camera.far * 0.9);
-    scene.fog.near = dist * 1.4;
-    scene.fog.far = dist * 5.5 + 60;
+    scene.fog.near = dist * (G3.war ? 3 : 1.4);
+    scene.fog.far = dist * (G3.war ? 12 : 5.5) + (G3.war ? 400 : 60);
     const sd = Math.max(40, dist * 1.3);
     sun.position.set(tx + 0.6 * sd, ty + 0.62 * sd, tz + 0.38 * sd);
     sun.target.position.set(tx, ty, tz);
@@ -43731,7 +43810,7 @@ void main() {
     const cp = document.createElement("div");
     cp.id = "compass3d";
     cp.title = "Turn the map: right-drag, or , and . keys. Click the needle to face north again.";
-    cp.innerHTML = '<button data-r="1">\u27F2</button><b><i></i></b><button data-r="-1">\u27F3</button><button data-war title="War room: the world on a war table (G)">\u{1F3F0}</button><button data-gfx title="Graphics: Auto adjusts to your computer; Low suits computers without a graphics card; High keeps every effect" style="font-size:12px">Auto</button>';
+    cp.innerHTML = '<button data-r="1">\u27F2</button><b><i></i></b><button data-r="-1">\u27F3</button><button data-war title="War room: the world on a war table (G)">\u{1F3F0}</button><button data-home title="Find my nation: fly to your capital (Home key)">\u2605</button><button data-gfx title="Graphics: Auto adjusts to your computer; Low suits computers without a graphics card; High keeps every effect; Ultra is for strong graphics cards" style="font-size:12px">Auto</button>';
     cp.style.cssText = "position:fixed;left:calc((100vw - var(--sideW, 350px)) / 2);transform:translateX(-50%);bottom:86px;display:flex;align-items:center;gap:6px;z-index:5;background:rgba(14,16,20,.72);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:3px 6px;user-select:none;z-index:10";
     document.body.appendChild(cp);
     const st = document.createElement("style");
@@ -43739,7 +43818,30 @@ void main() {
     document.head.appendChild(st);
     let spin = 0;
     cp.querySelector("[data-war]").onclick = () => setWarRoom(!G3.war);
-    const gb = cp.querySelector("[data-gfx]"), GFX = ["auto", "low", "high"], GFXN = { auto: "Auto", low: "Low", high: "High" };
+    const goHome = () => {
+      const civ = G.patron >= 0 ? G.civs[G.patron] : null;
+      const cap = civ && civ.alive ? cityMap.get(civ.capital) || G.cities.find((c) => c.civ === civ.id) : null;
+      if (!cap) {
+        try {
+          toast("You have no nation on the map right now.");
+        } catch (_) {
+        }
+        return;
+      }
+      R.cam.x = cap.x + 0.5;
+      R.cam.y = cap.y + 0.5;
+      R.cam.z = Math.max(R.cam.z, 11);
+      try {
+        if (typeof select === "function") select("civ", civ.id);
+      } catch (_) {
+      }
+    };
+    cp.querySelector("[data-home]").onclick = goHome;
+    G3.goHome = goHome;
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Home" && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test(e.target && e.target.tagName || "")) goHome();
+    });
+    const gb = cp.querySelector("[data-gfx]"), GFX = ["auto", "low", "high", "ultra"], GFXN = { auto: "Auto", low: "Low", high: "High", ultra: "Ultra" };
     const applyGfx = (v) => {
       G3.gfx = v;
       gb.textContent = "\u2699 " + GFXN[v];
@@ -43747,12 +43849,12 @@ void main() {
         localStorage.setItem("genesis.gfx", v);
       } catch (_) {
       }
-      setQuality(v === "low" ? 4 : v === "high" ? 0 : 0);
+      setQuality(v === "low" ? 4 : v === "ultra" ? -1 : 0);
     };
     gb.onclick = () => {
-      applyGfx(GFX[(GFX.indexOf(G3.gfx || "auto") + 1) % 3]);
+      applyGfx(GFX[(GFX.indexOf(G3.gfx || "auto") + 1) % 4]);
       try {
-        toast("Graphics: " + GFXN[G3.gfx] + (G3.gfx === "low" ? " (no shadows, grass or fine texture: easiest on the computer)" : G3.gfx === "high" ? " (every effect, always)" : " (adjusts itself if frames get slow)"));
+        toast("Graphics: " + GFXN[G3.gfx] + (G3.gfx === "low" ? " (no shadows, grass or fine texture: easiest on the computer)" : G3.gfx === "high" ? " (every effect, always)" : G3.gfx === "ultra" ? " (for strong graphics cards: sharper picture, finer shadows, thicker grass)" : " (adjusts itself if frames get slow)"));
       } catch (_) {
       }
     };
@@ -43813,6 +43915,97 @@ void main() {
       }
     });
   }
+  var farLands = null;
+  function buildFarLands() {
+    if (farLands) {
+      scene.remove(farLands);
+      farLands.geometry.dispose();
+      for (const ch of farLands.children) ch.geometry.dispose();
+      farLands = null;
+    }
+    const S = Math.max(Wt, Ht), N = Math.round(22 + S / 9), parts = [], halos = [];
+    const sea = [0.5, 0.52, 0.42], sand = [0.72, 0.64, 0.46], grass2 = [0.32, 0.42, 0.16], forest = [0.16, 0.27, 0.1], rock = [0.45, 0.42, 0.38], snow = [0.86, 0.87, 0.88];
+    const seed = (G.seed || 1) | 0;
+    for (let k = 0; k < N; k++) {
+      const t = hash2(k, seed + 3), side = Math.floor(t * 4), along = hash2(k, seed + 5), out = 6 + Math.pow(hash2(k, seed + 7), 1.4) * S * 0.75;
+      let cx, cz;
+      if (side === 0) {
+        cx = along * (Wt + S) - S / 2;
+        cz = -out;
+      } else if (side === 1) {
+        cx = along * (Wt + S) - S / 2;
+        cz = Ht + out;
+      } else if (side === 2) {
+        cx = -out;
+        cz = along * Ht;
+      } else {
+        cx = Wt + out;
+        cz = along * Ht;
+      }
+      const r = 3 + Math.pow(hash2(k, seed + 9), 2) * (S * 0.16) * (0.5 + out / S), g = 28;
+      const geo2 = new PlaneGeometry(r * 2.6, r * 2.6, g, g);
+      geo2.rotateX(-Math.PI / 2);
+      const pos = geo2.attributes.position, col = new Float32Array(pos.count * 3), hk = Math.min(HMAX * 0.6, 0.8 + r * 0.12) * (0.6 + hash2(k, seed + 11) * 0.8);
+      for (let v = 0; v < pos.count; v++) {
+        const x = pos.getX(v), z = pos.getZ(v), d = Math.hypot(x, z) / r;
+        const n = vnoise((cx + x) * 0.18, (cz + z) * 0.18) * 0.6 + vnoise((cx + x) * 0.5, (cz + z) * 0.5) * 0.4;
+        const e = d * (0.7 + n * 0.7), land = smooth(1, 0.35, e);
+        let h = land * land * hk * (0.55 + n * 0.9) - 0.6 * (1 - land) + 0.12 * land;
+        pos.setY(v, h);
+        pos.setX(v, x + cx);
+        pos.setZ(v, z + cz);
+        const c = h < -0.25 ? sea : h < 0.14 ? sand : h < hk * 0.75 ? n > 0.5 ? forest : grass2 : h < hk * 1.15 ? rock : snow;
+        col[v * 3] = c[0] * (0.9 + n * 0.2);
+        col[v * 3 + 1] = c[1] * (0.9 + n * 0.2);
+        col[v * 3 + 2] = c[2] * (0.9 + n * 0.2);
+      }
+      geo2.setAttribute("color", new BufferAttribute(col, 3));
+      geo2.computeVertexNormals();
+      parts.push(geo2);
+      const hg = new PlaneGeometry(r * 3.6, r * 3.6, 1, 1);
+      hg.rotateX(-Math.PI / 2);
+      hg.translate(cx, 0.06, cz);
+      halos.push(hg);
+    }
+    const geo = joinGeos(parts.map((g) => [g, null]));
+    farLands = new Mesh(geo, new MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: false }));
+    farLands.receiveShadow = false;
+    farLands.castShadow = false;
+    farLands.visible = !G3.war;
+    scene.add(farLands);
+    const hp = [], hu = [];
+    for (const g of halos) {
+      const n = g.index ? g.toNonIndexed() : g;
+      hp.push(...n.attributes.position.array);
+      hu.push(...n.attributes.uv.array);
+    }
+    const hgeo = new BufferGeometry();
+    hgeo.setAttribute("position", new Float32BufferAttribute(hp, 3));
+    hgeo.setAttribute("uv", new Float32BufferAttribute(hu, 2));
+    const halo = new Mesh(hgeo, new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      fog: true,
+      uniforms: UniformsUtils.merge([UniformsLib.fog]),
+      vertexShader: `varying vec2 vUv; varying vec3 vW;
+      #include <fog_pars_vertex>
+      void main(){ vUv = uv; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); vW = position; gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+      }`,
+      fragmentShader: `varying vec2 vUv; varying vec3 vW;
+      #include <fog_pars_fragment>
+      float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float nn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(hh(i), hh(i+vec2(1,0)), f.x), mix(hh(i+vec2(0,1)), hh(i+vec2(1,1)), f.x), f.y); }
+      void main(){ float d = length(vUv - 0.5) * 2.0 + (nn(vW.xz * 0.12) - 0.5) * 0.22 + (nn(vW.xz * 0.4) - 0.5) * 0.08; float a = smoothstep(1.0, 0.5, d) * 0.55;
+        gl_FragColor = vec4(mix(vec3(0.05, 0.34, 0.5), vec3(0.2, 0.62, 0.66), smoothstep(0.9, 0.4, d)), a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`
+    }));
+    halo.renderOrder = 3;
+    farLands.add(halo);
+  }
   function setupWorld() {
     for (const o of [terrain, water, ...trees || []]) if (o) {
       scene.remove(o);
@@ -43843,6 +44036,7 @@ void main() {
       clouds.geometry.dispose();
     }
     buildClouds();
+    buildFarLands();
     grassMask = null;
     updateGrassMask();
     buildGrass();
@@ -43873,12 +44067,13 @@ void main() {
     _qT = 0;
     _qSum = 0;
     _qN = 0;
-    if (avg < 1 / 40 || _qLevel >= 3 || G3.gfx === "high") return;
+    if (avg < 1 / 40 || _qLevel >= 3 || G3.gfx === "high" || G3.gfx === "ultra") return;
     setQuality(_qLevel + 1);
   }
   function setQuality(q) {
     if (G3.gfx === "low") q = Math.max(q, 4);
     if (G3.gfx === "high") q = Math.min(q, 1);
+    if (G3.gfx === "ultra") q = -1;
     _qLevel = q;
     G3.quality = q;
     const shadows = q < 4;
@@ -43887,8 +44082,20 @@ void main() {
     }
     uBump.value = q >= 4 ? 0 : 1;
     uShipTex.value = q >= 4 ? 0 : 1;
-    if (q >= 1 && renderer.getPixelRatio() > 1) renderer.setPixelRatio(1);
-    const sm = q >= 3 ? 1024 : 2048;
+    const dpr = window.devicePixelRatio || 1, pr = q < 0 ? Math.min(2, Math.max(1.5, dpr)) : q >= 1 ? 1 : Math.min(2, dpr);
+    if (Math.abs(renderer.getPixelRatio() - pr) > 0.01) {
+      renderer.setPixelRatio(pr);
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+    const ultra = q < 0;
+    if (!!GR.ultra !== ultra && grass) {
+      GR.ultra = ultra;
+      GR.sp = ultra ? 0.085 : 0.11;
+      GR.half = ultra ? 13 : 9.5;
+      buildGrass();
+    }
+    sun.shadow.radius = ultra ? 4 : 3;
+    const sm = q < 0 ? 4096 : q >= 3 ? 1024 : 2048;
     if (sun.shadow.mapSize.x !== sm) {
       sun.shadow.mapSize.set(sm, sm);
       if (sun.shadow.map) {

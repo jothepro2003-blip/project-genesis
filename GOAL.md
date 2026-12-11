@@ -104,3 +104,12 @@ On the user's computer without a graphics card the 3D still did not start after 
 - Graphics button by the compass: Auto / Low / High, remembered. Low: no shadows, no grass, no ground, leaf or ship texture, normal pixel density. High: every effect, never lowered automatically.
 - Ships get painted-on detail made in the shader (no image files): planks on wooden hulls, plates, rust and grime on steel, weave and sewn panels on sails. Off in Low.
 - The compass bar is centred over the map area so the legend no longer covers it on narrower screens.
+
+## 3D round 7: who is where, how many people, a fuller world (2026-12-11)
+Feedback: hard to see where nations are, especially your own; no way to see how many people live in a city (important for war); clouds vanish in the war room, which is far too dark; the world floats alone in an empty sea (wanted land beyond the edge, out of reach); more for strong graphics cards. The designer's 60 models were said to be on GitHub, but they had not arrived in the repository yet.
+- Your nation: a gold tint and edge over all your land at every zoom, ★ before its name and its cities' names, gold-framed city tags. ★ button by the compass (or the Home key) flies to your capital.
+- Nation colours stay stronger when zoomed in; your nation's name stays readable close up.
+- City tags show the number of people and size pips; ♛ marks capitals, ⚔ and a red edge a city under siege, a thin red edge a nation at war. Your cities and cities at war show from further out. Tags never cover each other: the most important (capitals, your cities, bigger places) win.
+- War room: clouds stay, kept inside the frame like a spell over the table; the hall is lit by tall windows and daylight instead of near darkness.
+- Islands and coasts with turquoise shallows lie all round the playable world, out of reach (hidden in the war room).
+- Graphics: Ultra setting for strong graphics cards (picture drawn at 1.5x or more, 4096 shadow map, thicker grass reaching further), never lowered automatically.

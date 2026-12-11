@@ -338,12 +338,28 @@ function polRegion(own, bx0, by0, bx1, by1, lists) {
 }
 let _ovKey = '', _ovUrgent = '', _lastCompose = 0, _selMask = null, _polVer = 0, _fillCv = null, _fillKey = '', _glowCv = null, _glowKey = '';
 function selCivId() { if (!R.sel) return -1; if (R.sel.type === 'civ') return R.sel.id; if (R.sel.type === 'city') { const c = cityMap.get(R.sel.id); return c ? c.civ : -1; } return -1; }
+const _glows = [{}, {}];
+function civGlow(slot, civ, rgb, fill, CW, CH, S) { // a soft outline and light fill over one nation's land
+  const G_ = _glows[slot];
+  if (!G_.cv || G_.cv.width !== CW) { G_.cv = document.createElement('canvas'); G_.cv.width = CW; G_.cv.height = CH; G_.key = ''; }
+  const gk = civ + '|' + Math.floor(_polVer / 4); // follows border changes, a little behind
+  if (gk === G_.key) return G_.cv; G_.key = gk;
+  if (!G_.mask || G_.mask.width !== Wt) { G_.mask = document.createElement('canvas'); G_.mask.width = Wt; G_.mask.height = Ht; }
+  const mc = G_.mask.getContext('2d'), img = mc.createImageData(Wt, Ht);
+  for (let i = 0; i < Wt * Ht; i++) { const o = M.owner[i]; if (o < 0 || isWater(i)) continue; const c = cityMap.get(o); if (c && c.civ === civ) { img.data[i * 4] = rgb[0]; img.data[i * 4 + 1] = rgb[1]; img.data[i * 4 + 2] = rgb[2]; img.data[i * 4 + 3] = 255; } }
+  mc.putImageData(img, 0, 0);
+  const gc = G_.cv.getContext('2d'); gc.globalCompositeOperation = 'source-over'; gc.clearRect(0, 0, CW, CH); gc.imageSmoothingEnabled = true;
+  gc.filter = 'blur(' + (S * 0.5).toFixed(1) + 'px)'; gc.globalAlpha = 1; gc.drawImage(G_.mask, 0, 0, CW, CH); gc.drawImage(G_.mask, 0, 0, CW, CH);
+  gc.globalCompositeOperation = 'destination-out'; gc.filter = 'blur(' + (S * 0.15).toFixed(1) + 'px)'; gc.globalAlpha = 0.9; gc.drawImage(G_.mask, 0, 0, CW, CH);
+  gc.globalCompositeOperation = 'source-over'; gc.globalAlpha = fill; gc.filter = 'blur(' + (S * 0.3).toFixed(1) + 'px)'; gc.drawImage(G_.mask, 0, 0, CW, CH); gc.filter = 'none'; gc.globalAlpha = 1;
+  return G_.cv;
+}
 function drawTerritory(force) {
   if (!terrCanvas) return;
   const sel = selCivId(), mode = R.mode, eco = mode === 'economy', now = performance.now();
   // what the player just did (map view, selection) shows at once; borders moving in the simulation are
   // gathered up and shown about once a second (less often at top speed), so the map never stutters
-  const urgent = (mode !== 'political' && mode !== 'terrain' ? R.ovVer : 0) + '|' + sel + '|' + mode;
+  const urgent = (mode !== 'political' && mode !== 'terrain' ? R.ovVer : 0) + '|' + sel + '|' + mode + '|' + G.patron;
   const due = now - _lastCompose > (UI.speed >= 3 ? 2000 : 1100);
   if (!force && urgent === _ovUrgent && !due) return;
   const _t0 = performance.now(); const _pl = polLayers(force); G3._polMs = performance.now() - _t0; G3._polBoxes = _pl && _polDirty ? _polDirty[0] : 0; if (_pl) _polVer++;
@@ -376,23 +392,10 @@ function drawTerritory(force) {
     }
     ctx.setLineDash([]);
   }
-  // the selected nation: its land lit up, with a bright outline
-  if (sel >= 0) {
-    if (!_glowCv || _glowCv.width !== CW) { _glowCv = document.createElement('canvas'); _glowCv.width = CW; _glowCv.height = CH; _glowKey = ''; }
-    const gk = sel + '|' + Math.floor(_polVer / 4); // the glow follows border changes, a little behind
-    if (gk !== _glowKey) { _glowKey = gk;
-      if (!_selMask || _selMask.width !== Wt) { _selMask = document.createElement('canvas'); _selMask.width = Wt; _selMask.height = Ht; }
-      const mc = _selMask.getContext('2d'), img = mc.createImageData(Wt, Ht);
-      for (let i = 0; i < Wt * Ht; i++) { const o = M.owner[i]; if (o < 0 || isWater(i)) continue; const c = cityMap.get(o); if (c && c.civ === sel) { img.data[i * 4] = 255; img.data[i * 4 + 1] = 236; img.data[i * 4 + 2] = 170; img.data[i * 4 + 3] = 255; } }
-      mc.putImageData(img, 0, 0);
-      const gc = _glowCv.getContext('2d'); gc.globalCompositeOperation = 'source-over'; gc.clearRect(0, 0, CW, CH); gc.imageSmoothingEnabled = true;
-      // glow ring: blurred mask minus the inside, drawn twice, then a light fill
-      gc.filter = 'blur(' + (S * 0.5).toFixed(1) + 'px)'; gc.globalAlpha = 1; gc.drawImage(_selMask, 0, 0, CW, CH); gc.drawImage(_selMask, 0, 0, CW, CH);
-      gc.globalCompositeOperation = 'destination-out'; gc.filter = 'blur(' + (S * 0.15).toFixed(1) + 'px)'; gc.globalAlpha = 0.9; gc.drawImage(_selMask, 0, 0, CW, CH);
-      gc.globalCompositeOperation = 'source-over'; gc.globalAlpha = 0.16; gc.filter = 'blur(' + (S * 0.3).toFixed(1) + 'px)'; gc.drawImage(_selMask, 0, 0, CW, CH); gc.filter = 'none'; gc.globalAlpha = 1;
-    }
-    ctx.drawImage(_glowCv, 0, 0);
-  }
+  // your nation always has a gold edge; a selected nation is lit up with a bright outline
+  const me = G.patron >= 0 && G.civs[G.patron] && G.civs[G.patron].alive ? G.patron : -1;
+  if (me >= 0 && me !== sel) { const gl = civGlow(0, me, [255, 200, 60], 0.12, CW, CH, S); ctx.drawImage(gl, 0, 0); ctx.drawImage(gl, 0, 0); }
+  if (sel >= 0) ctx.drawImage(civGlow(1, sel, [255, 236, 170], 0.16, CW, CH, S), 0, 0);
   terrTex.needsUpdate = true;
 }
 
@@ -923,17 +926,18 @@ function buildClouds() {
   geo.instanceCount = size.length;
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
-    uniforms: { uTex: { value: puffTexture() }, uWind: { value: 0 }, uSpan: { value: Wt * 1.3 }, uX0: { value: -Wt * 0.15 }, uOp: { value: 0.6 }, uSun: { value: new THREE.Vector3(0.6, 0.62, 0.38) } },
-    vertexShader: `attribute vec3 aPos; attribute float aSize; attribute float aShade; uniform float uWind; uniform float uSpan; uniform float uX0; varying vec2 vUv; varying float vSh;
+    uniforms: { uTex: { value: puffTexture() }, uWind: { value: 0 }, uSpan: { value: Wt * 1.3 }, uX0: { value: -Wt * 0.15 }, uOp: { value: 0.6 }, uWar: { value: 0 }, uMap: { value: new THREE.Vector2(Wt, Ht) }, uSun: { value: new THREE.Vector3(0.6, 0.62, 0.38) } },
+    vertexShader: `attribute vec3 aPos; attribute float aSize; attribute float aShade; uniform float uWind; uniform float uSpan; uniform float uX0; uniform float uWar; uniform vec2 uMap; varying vec2 vUv; varying float vSh; varying float vEdge;
       void main(){ vec3 c = aPos; c.x = uX0 + mod(c.x - uX0 + uWind, uSpan);
         vec4 mv = viewMatrix*vec4(c, 1.0); float a = aSize*7.3; float ca = cos(a), sa = sin(a);
         vec2 q = vec2(position.x*ca - position.y*sa, position.x*sa + position.y*ca);
-        mv.xy += q*aSize*2.2; vUv = uv; vSh = aShade; gl_Position = projectionMatrix*mv; }`,
-    fragmentShader: `uniform sampler2D uTex; uniform float uOp; varying vec2 vUv; varying float vSh;
+        mv.xy += q*aSize*2.2; vUv = uv;
+        float ed = min(min(c.x, uMap.x - c.x), min(c.z, uMap.y - c.z)); vEdge = mix(1.0, smoothstep(0.0, 6.0, ed), uWar); vSh = aShade; gl_Position = projectionMatrix*mv; }`,
+    fragmentShader: `uniform sampler2D uTex; uniform float uOp; varying vec2 vUv; varying float vSh; varying float vEdge;
       void main(){ float a = texture2D(uTex, vUv).a; if (a < 0.01) discard;
         float lit = clamp(vSh*0.7 + vUv.y*0.5, 0.0, 1.0);
         vec3 c = mix(vec3(0.5, 0.54, 0.6), vec3(1.0, 0.97, 0.92), lit);
-        gl_FragColor = vec4(c, a*uOp);
+        gl_FragColor = vec4(c, a*uOp*vEdge);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -942,7 +946,7 @@ function buildClouds() {
   cloudData = { wind: 0 };
 }
 function updateClouds(dt, zoomT) {
-  const op = clamp(1 - zoomT * 1.8, 0, 1) * 0.75; clouds.material.uniforms.uOp.value = op; clouds.visible = op > 0.02 && !G3.war;
+  const op = clamp(1 - zoomT * 1.8, 0, 1) * 0.75; clouds.material.uniforms.uOp.value = op; clouds.visible = op > 0.02; clouds.material.uniforms.uWar.value = G3.war ? 1 : 0; // over the war table the clouds stay inside the frame, like a spell
   cloudData.wind += 0.35 * dt * (UI.speed ? 1 + UI.speed * 0.5 : 0.6);
   clouds.material.uniforms.uWind.value = cloudData.wind;
 }
@@ -1024,7 +1028,7 @@ function updateGrass() {
 // Real little ship models, one per kind, built from parts: a shaped hull (pointed bow, transom stern, sheer),
 // masts with billowing sails, oars, castles, funnels, turrets, flight decks. Each kind is two instanced meshes:
 // the body in its own colours and the accents (sails, flags, stripes) in the owner's colour.
-function colGeo(g, c) { g = g.index ? g.toNonIndexed() : g; const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c[0]; a[i * 3 + 1] = c[1]; a[i * 3 + 2] = c[2]; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (g.attributes.uv) g.deleteAttribute('uv'); if (!g.attributes.normal) g.computeVertexNormals(); return g; }
+function colGeo(g, c) { g = g.index ? g.toNonIndexed() : g; if (c) { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c[0]; a[i * 3 + 1] = c[1]; a[i * 3 + 2] = c[2]; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); } if (g.attributes.uv) g.deleteAttribute('uv'); if (!g.attributes.normal) g.computeVertexNormals(); return g; }
 function joinGeos(parts) { // [geometry, colour] list -> one non-indexed geometry with colours
   const gs = parts.map(([g, c]) => colGeo(g, c)); let n = 0; for (const g of gs) n += g.attributes.position.count;
   const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3); let o = 0;
@@ -1304,8 +1308,14 @@ function buildWarRoom() {
   // the floor, walls and darkness of the hall
   const R = Math.max(W, H) * 1.6, floorY = -40;
   const stoneM = new THREE.MeshStandardMaterial({ map: stoneTex([R / 18, 3]), roughness: 0.95 });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(R * 3, R * 3), new THREE.MeshStandardMaterial({ map: stoneTex([R / 10, R / 10]), roughness: 0.9, color: 0x9a8e80 })); floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, floorY, H / 2); g.add(floor);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(R * 3, R * 3), new THREE.MeshStandardMaterial({ map: stoneTex([R / 10, R / 10]), roughness: 0.9, color: 0xe6dccc })); floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, floorY, H / 2); g.add(floor);
   for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2, wall = new THREE.Mesh(new THREE.PlaneGeometry(R * 2.2, 140), stoneM); wall.position.set(W / 2 + Math.sin(a) * R, floorY + 70, H / 2 + Math.cos(a) * R); wall.rotation.y = a + Math.PI; g.add(wall); }
+  // soft daylight filling the hall (part of the room, so it only lights things while the war room is shown)
+  g.add(new THREE.AmbientLight(0xfff0dc, 0.85));
+  const fill = new THREE.DirectionalLight(0xdce6f0, 0.9); fill.position.set(W / 2 - R * 0.6, floorY + 300, H / 2 + R * 0.4); fill.target.position.set(W / 2, floorY, H / 2); g.add(fill); g.add(fill.target);
+  // tall windows let daylight into the hall, so it reads as a grand room, not a cellar
+  const winM = new THREE.MeshBasicMaterial({ color: 0xdfe8f2, fog: false });
+  for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2, nx = Math.sin(a), nz = Math.cos(a); for (const t of [-0.55, 0, 0.55]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(10, 46), winM); w.position.set(W / 2 + nx * (R - 0.8) + nz * t * R, floorY + 92, H / 2 + nz * (R - 0.8) - nx * t * R); w.rotation.y = a + Math.PI; g.add(w); } }
   // banners on the walls, in the nations' colours
   const civs = (G.civs || []).filter(c => c && c.alive !== false).slice(0, 8);
   civs.forEach((c, i) => { const k = i % 4, a = k * Math.PI / 2, along = ((i >> 2) ? 0.25 : -0.25) * R; const col = c.color ? new THREE.Color(`rgb(${c.color[0]},${c.color[1]},${c.color[2]})`) : new THREE.Color(0x884422); const b = new THREE.Mesh(new THREE.PlaneGeometry(14, 40), new THREE.MeshStandardMaterial({ color: col, roughness: 0.95, side: THREE.DoubleSide })); const nx = Math.sin(a), nz = Math.cos(a); b.position.set(W / 2 + nx * (R - 0.5) + nz * along, floorY + 62, H / 2 + nz * (R - 0.5) - nx * along); b.rotation.y = a + Math.PI; g.add(b); });
@@ -1326,12 +1336,12 @@ function setWarRoom(on) {
   G3.war = !!on; try { localStorage.setItem('genesis.war3d', on ? '1' : '0'); } catch (e) { }
   if (on && (!warRoom || warRoom.userData.w !== Wt)) { if (warRoom) scene.remove(warRoom); warRoom = buildWarRoom(); warRoom.userData.w = Wt; scene.add(warRoom); }
   if (warRoom) warRoom.visible = G3.war;
-  sky.visible = !G3.war; if (clouds) clouds.visible = !G3.war;
+  sky.visible = !G3.war; if (farLands) farLands.visible = !G3.war;
   const pad = Math.max(Wt, Ht) * 3; water.scale.set(G3.war ? Wt / (Wt + pad * 2) : 1, 1, G3.war ? Ht / (Ht + pad * 2) : 1); water.position.set(G3.war ? Wt / 2 * (1 - Wt / (Wt + pad * 2)) : 0, 0, G3.war ? Ht / 2 * (1 - Ht / (Ht + pad * 2)) : 0);
-  scene.fog.color.set(G3.war ? 0x120c08 : 0xb4c0c8); scene.background = G3.war ? new THREE.Color(0x0c0806) : null;
-  hemi.color.set(G3.war ? 0x9a8670 : 0xb3c3d4); hemi.groundColor.set(G3.war ? 0x2a1a10 : 0x4a3f2c); hemi.intensity = G3.war ? 0.75 : 1.05;
-  sun.color.set(G3.war ? 0xffd7a8 : 0xffe6c4); sun.intensity = G3.war ? 1.9 : 2.15;
-  waterMat.uniforms.uSkyTop.value.set(G3.war ? 0x2a1e14 : 0x4f6d8c); waterMat.uniforms.uSkyHor.value.set(G3.war ? 0x5a4030 : 0xb4c0c8);
+  scene.fog.color.set(G3.war ? 0x6a5a48 : 0xb4c0c8); scene.background = G3.war ? new THREE.Color(0x4a3e32) : null;
+  hemi.color.set(G3.war ? 0xc8b49a : 0xb3c3d4); hemi.groundColor.set(G3.war ? 0x5a4632 : 0x4a3f2c); hemi.intensity = G3.war ? 1.15 : 1.05;
+  sun.color.set(G3.war ? 0xffe2b8 : 0xffe6c4); sun.intensity = G3.war ? 2.1 : 2.15;
+  waterMat.uniforms.uSkyTop.value.set(G3.war ? 0x3e5068 : 0x4f6d8c); waterMat.uniforms.uSkyHor.value.set(G3.war ? 0x8a7660 : 0xb4c0c8);
   const b = document.querySelector('#compass3d [data-war]'); if (b) b.classList.toggle('on', G3.war);
 }
 G3.setWarRoom = setWarRoom;
@@ -1373,14 +1383,37 @@ function updateLabels() {
   const showCities = UI.labels !== false;
   const cands = [];
   // nation names, big, at the capital, when zoomed out
-  if (z < 14) for (const L of (G3.nations || []).slice().sort((a, b) => b.n - a.n)) { const civ = G.civs[L.civ]; if (!civ || !civ.alive || L.n < 6) continue; cands.push({ x: L.x, y: L.y, h: 1.2, t: civ.name, cls: 'nation', col: civ.colorStr }); }
-  if (showCities) for (const c of G.cities) { const big = c.pop > (z < 6 ? 1e9 : z < 10 ? 6000 : z < 16 ? 1500 : 0); if (!big) continue; cands.push({ x: c.x + 0.5, y: c.y + 0.5, h: 0.75, t: c.name, cls: 'city', col: null, pop: c.pop }); }
+  const me = G.patron >= 0 && G.civs[G.patron] && G.civs[G.patron].alive ? G.patron : -1;
+  // nation names at the middle of each realm; yours is marked and stays readable when zoomed in
+  for (const L of (G3.nations || []).slice().sort((a, b) => (b.civ === me) - (a.civ === me) || b.n - a.n)) { const civ = G.civs[L.civ]; if (!civ || !civ.alive || L.n < 6) continue; if (z >= 14 && L.civ !== me) continue; if (z >= 24) continue; cands.push({ x: L.x, y: L.y, h: 1.2, t: (L.civ === me ? '★ ' : '') + civ.name, cls: 'nation' + (L.civ === me ? ' mine' : '') + (z >= 14 ? ' small' : ''), col: civ.colorStr }); }
+  // cities: name, people (number and pips), siege and war marks; your own cities show from further out
+  if (showCities) for (const c of G.cities) {
+    const civ = G.civs[c.civ], mine = c.civ === me, war = civ && civ._atWar;
+    const lim = z < 6 ? (mine ? 9000 : 1e9) : z < 10 ? (mine || war ? 3000 : 6000) : z < 16 ? (mine || war ? 0 : 1500) : 0;
+    if (!(c.pop > lim)) continue;
+    const pips = Math.max(1, Math.min(5, Math.round(Math.log10(Math.max(10, c.pop)) - 1.5)));
+    const sieged = G.tick - (c.besieged || -99) < 3, cap = civ && civ.capital === c.id;
+    const t = (mine ? '★ ' : '') + (cap ? '♛ ' : '') + c.name + (sieged ? ' ⚔' : '');
+    const showPop = z >= 8 || mine;
+    const key = t + '|' + (showPop ? fmt(c.pop) : '') + '|' + pips;
+    cands.push({ pr: c.pop * (mine ? 3 : 1) * (cap ? 4 : 1) * (sieged ? 4 : 1), w: Math.max(t.length * 7, showPop ? 70 : 0) + 16, hh: showPop ? 30 : 18, x: c.x + 0.5, y: c.y + 0.5, h: 0.75, t: key, html: '<b>' + t.replace(/</g, '&lt;') + '</b>' + (showPop ? '<span class="pp"><i style="width:' + pips * 5 + 'px"></i>👥 ' + fmt(c.pop) + '</span>' : ''), cls: 'city' + (mine ? ' mine' : '') + (sieged ? ' sieged' : war ? ' war' : ''), col: null, bd: civ ? civ.colorStr : '' });
+  }
+  // most important first (nations, then capitals, your cities, bigger places); a label that would cover one
+  // already placed is left out, so the map never turns into a pile of tags
+  cands.forEach((L, i) => { if (L.pr === undefined) { L.pr = 1e12 - i; L.w = L.t.length * (z >= 14 ? 10 : 13); L.hh = 20; } });
+  cands.sort((a, b) => b.pr - a.pr);
+  const placed = [];
   for (const L of cands) {
     if (n >= 140) break;
     tmpV.set(L.x, hAt(L.x, L.y) + L.h, L.y).project(camera);
     if (tmpV.z > 1 || tmpV.x < -1.1 || tmpV.x > 1.1 || tmpV.y < -1.1 || tmpV.y > 1.1) continue;
-    const sx = (tmpV.x * 0.5 + 0.5) * W, sy = (-tmpV.y * 0.5 + 0.5) * H; const el = label(n++);
-    if (el._t !== L.t) { el.textContent = L.t; el._t = L.t; }
+    const sx = (tmpV.x * 0.5 + 0.5) * W, sy = (-tmpV.y * 0.5 + 0.5) * H;
+    const bx0 = sx - L.w / 2, bx1 = sx + L.w / 2, by0 = sy - L.hh, by1 = sy; let hit = false;
+    for (const q of placed) if (bx0 < q[2] && bx1 > q[0] && by0 < q[3] && by1 > q[1]) { hit = true; break; }
+    if (hit) continue; placed.push([bx0 - 3, by0 - 2, bx1 + 3, by1 + 2]);
+    const el = label(n++);
+    if (el._t !== L.t) { if (L.html) el.innerHTML = L.html; else el.textContent = L.t; el._t = L.t; }
+    if (L.bd !== undefined && el._bd !== L.bd) { el.style.borderLeftColor = L.bd; el._bd = L.bd; }
     el.className = 'l3d ' + L.cls; el.style.display = ''; el.style.transform = `translate(${sx | 0}px,${sy | 0}px) translate(-50%,-100%)`;
     if (L.col) el.style.color = L.col; else el.style.color = '';
   }
@@ -1396,14 +1429,14 @@ function syncCamera() {
   const dist = viewH / (cam.z * 2 * Math.tan(FOV * Math.PI / 360));
   const zoomT = smooth(Math.log(minZoom() + 0.01), Math.log(22), Math.log(cam.z));
   const tilt = clamp(0.32 + zoomT * 0.55 + tiltAdj, 0.05, 1.22); // angle from straight down
-  uWash.value = 1 - smooth(0, 0.7, zoomT) * 0.85; G3.zoomT = zoomT; uLine.value = 1 - smooth(0.45, 0.95, zoomT) * 0.5;
+  uWash.value = 1 - smooth(0, 0.7, zoomT) * 0.62; G3.zoomT = zoomT; uLine.value = 1 - smooth(0.45, 0.95, zoomT) * 0.5;
   const tx = cam.x, tz = cam.y, ty = Math.max(0, hGrid(tx - 0.5, tz - 0.5)) * 0.6;
   camera.position.set(tx + Math.sin(yaw) * Math.sin(tilt) * dist, ty + Math.cos(tilt) * dist, tz + Math.cos(yaw) * Math.sin(tilt) * dist);
   camera.up.set(0, 1, 0); camera.lookAt(tx, ty, tz);
   camera.near = Math.max(0.05, dist * 0.02); camera.far = dist * 12 + 500;
   camera.aspect = vw / vh; camera.setViewOffset(vw, vh, vw / 2 - vcx, vh / 2 - vcy, vw, vh); camera.updateProjectionMatrix();
   sky.position.copy(camera.position); sky.scale.setScalar(camera.far * 0.9);
-  scene.fog.near = dist * 1.4; scene.fog.far = dist * 5.5 + 60;
+  scene.fog.near = dist * (G3.war ? 3 : 1.4); scene.fog.far = dist * (G3.war ? 12 : 5.5) + (G3.war ? 400 : 60);
   // the sun follows the view so shadows stay sharp where you look
   const sd = Math.max(40, dist * 1.3);
   sun.position.set(tx + 0.6 * sd, ty + 0.62 * sd, tz + 0.38 * sd); sun.target.position.set(tx, ty, tz); sun.target.updateMatrixWorld();
@@ -1457,15 +1490,18 @@ function install() {
   window.addEventListener('mousemove', e => { if (!rdrag) return; const dx = e.clientX - rdrag.x, dy = e.clientY - rdrag.y; if (!rdrag.on && Math.abs(dx) + Math.abs(dy) > 4) { rdrag.on = true; UI.orbit = true; } if (rdrag.on) { yaw = rdrag.yaw - dx * 0.0035; tiltAdj = clamp(rdrag.tilt + dy * 0.003, -0.5, 0.45); } }, true);
   window.addEventListener('mouseup', e => { if (rdrag && e.button === 2) { rdrag = null; setTimeout(() => { UI.orbit = false; }, 0); } }, true);
   const cp = document.createElement('div'); cp.id = 'compass3d'; cp.title = 'Turn the map: right-drag, or , and . keys. Click the needle to face north again.';
-  cp.innerHTML = '<button data-r="1">⟲</button><b><i></i></b><button data-r="-1">⟳</button><button data-war title="War room: the world on a war table (G)">🏰</button><button data-gfx title="Graphics: Auto adjusts to your computer; Low suits computers without a graphics card; High keeps every effect" style="font-size:12px">Auto</button>';
+  cp.innerHTML = '<button data-r="1">⟲</button><b><i></i></b><button data-r="-1">⟳</button><button data-war title="War room: the world on a war table (G)">🏰</button><button data-home title="Find my nation: fly to your capital (Home key)">★</button><button data-gfx title="Graphics: Auto adjusts to your computer; Low suits computers without a graphics card; High keeps every effect; Ultra is for strong graphics cards" style="font-size:12px">Auto</button>';
   cp.style.cssText = 'position:fixed;left:calc((100vw - var(--sideW, 350px)) / 2);transform:translateX(-50%);bottom:86px;display:flex;align-items:center;gap:6px;z-index:5;background:rgba(14,16,20,.72);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:3px 6px;user-select:none;z-index:10';
   document.body.appendChild(cp);
   const st = document.createElement('style'); st.textContent = '#compass3d button{background:none;border:0;color:#e8e2d4;font-size:16px;cursor:pointer;padding:2px 4px}#compass3d button:hover{color:#ffd88a}#compass3d button.on{color:#ffc35a;text-shadow:0 0 6px #ff9a30}#compass3d b{width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.3);position:relative;cursor:pointer;display:block}#compass3d i{position:absolute;left:50%;top:3px;width:0;height:0;margin-left:-4px;border:4px solid transparent;border-bottom:9px solid #e0605a;border-top:0}#compass3d i:after{content:"";position:absolute;left:-4px;top:9px;border:4px solid transparent;border-top:9px solid #ddd;border-bottom:0}body.nopanels #compass3d{display:none}';
   document.head.appendChild(st);
   let spin = 0; cp.querySelector('[data-war]').onclick = () => setWarRoom(!G3.war);
-  const gb = cp.querySelector('[data-gfx]'), GFX = ['auto', 'low', 'high'], GFXN = { auto: 'Auto', low: 'Low', high: 'High' };
-  const applyGfx = v => { G3.gfx = v; gb.textContent = '⚙ ' + GFXN[v]; try { localStorage.setItem('genesis.gfx', v); } catch (_) { } setQuality(v === 'low' ? 4 : v === 'high' ? 0 : 0); };
-  gb.onclick = () => { applyGfx(GFX[(GFX.indexOf(G3.gfx || 'auto') + 1) % 3]); try { toast('Graphics: ' + GFXN[G3.gfx] + (G3.gfx === 'low' ? ' (no shadows, grass or fine texture: easiest on the computer)' : G3.gfx === 'high' ? ' (every effect, always)' : ' (adjusts itself if frames get slow)')); } catch (_) { } };
+  const goHome = () => { const civ = G.patron >= 0 ? G.civs[G.patron] : null; const cap = civ && civ.alive ? cityMap.get(civ.capital) || G.cities.find(c => c.civ === civ.id) : null; if (!cap) { try { toast('You have no nation on the map right now.'); } catch (_) { } return; } R.cam.x = cap.x + 0.5; R.cam.y = cap.y + 0.5; R.cam.z = Math.max(R.cam.z, 11); try { if (typeof select === 'function') select('civ', civ.id); } catch (_) { } };
+  cp.querySelector('[data-home]').onclick = goHome; G3.goHome = goHome;
+  window.addEventListener('keydown', e => { if (e.key === 'Home' && !e.ctrlKey && !e.metaKey && !/INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) goHome(); });
+  const gb = cp.querySelector('[data-gfx]'), GFX = ['auto', 'low', 'high', 'ultra'], GFXN = { auto: 'Auto', low: 'Low', high: 'High', ultra: 'Ultra' };
+  const applyGfx = v => { G3.gfx = v; gb.textContent = '⚙ ' + GFXN[v]; try { localStorage.setItem('genesis.gfx', v); } catch (_) { } setQuality(v === 'low' ? 4 : v === 'ultra' ? -1 : 0); };
+  gb.onclick = () => { applyGfx(GFX[(GFX.indexOf(G3.gfx || 'auto') + 1) % 4]); try { toast('Graphics: ' + GFXN[G3.gfx] + (G3.gfx === 'low' ? ' (no shadows, grass or fine texture: easiest on the computer)' : G3.gfx === 'high' ? ' (every effect, always)' : G3.gfx === 'ultra' ? ' (for strong graphics cards: sharper picture, finer shadows, thicker grass)' : ' (adjusts itself if frames get slow)')); } catch (_) { } };
   let g0 = 'auto'; try { g0 = localStorage.getItem('genesis.gfx') || 'auto'; } catch (_) { } G3._applyGfx = () => applyGfx(g0);
   window.addEventListener('keydown', e => { if ((e.key === 'g' || e.key === 'G') && e.target.tagName !== 'INPUT' && !e.ctrlKey && !e.metaKey) setWarRoom(!G3.war); });
   cp.querySelectorAll('button[data-r]').forEach(b => { b.onmousedown = () => { spin = +b.dataset.r; CINE.userT = performance.now(); }; }); window.addEventListener('mouseup', () => { spin = 0; });
@@ -1476,12 +1512,64 @@ function install() {
   window.addEventListener('mouseup', e => { if (orb) { orb = null; e.stopImmediatePropagation(); } }, true);
   window.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === ',' || e.key === '<') yaw += 0.25; else if (e.key === '.' || e.key === '>') yaw -= 0.25; else if (e.key === 'Home') { yaw = 0; tiltAdj = 0; } });
 }
+// ---------- lands beyond the edge ----------
+// The playable world no longer floats alone in an empty sea: islands and far coasts lie all round it, out of
+// reach (nothing can be built or clicked there), fading into the haze. Hidden in the war room.
+let farLands = null;
+function buildFarLands() {
+  if (farLands) { scene.remove(farLands); farLands.geometry.dispose(); for (const ch of farLands.children) ch.geometry.dispose(); farLands = null; }
+  const S = Math.max(Wt, Ht), N = Math.round(22 + S / 9), parts = [], halos = [];
+  const sea = [0.5, 0.52, 0.42], sand = [0.72, 0.64, 0.46], grass = [0.32, 0.42, 0.16], forest = [0.16, 0.27, 0.1], rock = [0.45, 0.42, 0.38], snow = [0.86, 0.87, 0.88];
+  const seed = (G.seed || 1) | 0;
+  for (let k = 0; k < N; k++) {
+    // a spot on a ring round the map, far enough out to be clearly outside it
+    const t = hash2(k, seed + 3), side = Math.floor(t * 4), along = hash2(k, seed + 5), out = 6 + Math.pow(hash2(k, seed + 7), 1.4) * S * 0.75;
+    let cx, cz; if (side === 0) { cx = along * (Wt + S) - S / 2; cz = -out; } else if (side === 1) { cx = along * (Wt + S) - S / 2; cz = Ht + out; } else if (side === 2) { cx = -out; cz = along * Ht; } else { cx = Wt + out; cz = along * Ht; }
+    const r = 3 + Math.pow(hash2(k, seed + 9), 2) * (S * 0.16) * (0.5 + out / S), g = 28;
+    const geo = new THREE.PlaneGeometry(r * 2.6, r * 2.6, g, g); geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), hk = Math.min(HMAX * 0.6, 0.8 + r * 0.12) * (0.6 + hash2(k, seed + 11) * 0.8);
+    for (let v = 0; v < pos.count; v++) {
+      const x = pos.getX(v), z = pos.getZ(v), d = Math.hypot(x, z) / r;
+      const n = vnoise((cx + x) * 0.18, (cz + z) * 0.18) * 0.6 + vnoise((cx + x) * 0.5, (cz + z) * 0.5) * 0.4;
+      const e = d * (0.7 + n * 0.7), land = smooth(1.0, 0.35, e); // 1 inland, 0 out at sea, a soft shore between
+      let h = land * land * hk * (0.55 + n * 0.9) - 0.6 * (1 - land) + 0.12 * land;
+      pos.setY(v, h); pos.setX(v, x + cx); pos.setZ(v, z + cz);
+      const c = h < -0.25 ? sea : h < 0.14 ? sand : h < hk * 0.75 ? (n > 0.5 ? forest : grass) : h < hk * 1.15 ? rock : snow;
+      col[v * 3] = c[0] * (0.9 + n * 0.2); col[v * 3 + 1] = c[1] * (0.9 + n * 0.2); col[v * 3 + 2] = c[2] * (0.9 + n * 0.2);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals(); parts.push(geo);
+    const hg = new THREE.PlaneGeometry(r * 3.6, r * 3.6, 1, 1); hg.rotateX(-Math.PI / 2); hg.translate(cx, 0.06, cz); halos.push(hg);
+  }
+  const geo = joinGeos(parts.map(g => [g, null]));
+  farLands = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: false }));
+  farLands.receiveShadow = false; farLands.castShadow = false; farLands.visible = !G3.war; scene.add(farLands);
+  // turquoise shallows round each island, like the coasts of the playable world
+  const hp = [], hu = []; for (const g of halos) { const n = g.index ? g.toNonIndexed() : g; hp.push(...n.attributes.position.array); hu.push(...n.attributes.uv.array); }
+  const hgeo = new THREE.BufferGeometry(); hgeo.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3)); hgeo.setAttribute('uv', new THREE.Float32BufferAttribute(hu, 2));
+  const halo = new THREE.Mesh(hgeo, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: true, uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
+    vertexShader: `varying vec2 vUv; varying vec3 vW;
+      #include <fog_pars_vertex>
+      void main(){ vUv = uv; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); vW = position; gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+      }`,
+    fragmentShader: `varying vec2 vUv; varying vec3 vW;
+      #include <fog_pars_fragment>
+      float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float nn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(hh(i), hh(i+vec2(1,0)), f.x), mix(hh(i+vec2(0,1)), hh(i+vec2(1,1)), f.x), f.y); }
+      void main(){ float d = length(vUv - 0.5) * 2.0 + (nn(vW.xz * 0.12) - 0.5) * 0.22 + (nn(vW.xz * 0.4) - 0.5) * 0.08; float a = smoothstep(1.0, 0.5, d) * 0.55;
+        gl_FragColor = vec4(mix(vec3(0.05, 0.34, 0.5), vec3(0.2, 0.62, 0.66), smoothstep(0.9, 0.4, d)), a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }` }));
+  halo.renderOrder = 3; farLands.add(halo);
+}
 function setupWorld() {
   for (const o of [terrain, water, ...(trees || [])]) if (o) { scene.remove(o); o.geometry.dispose(); }
   Hs = null; Fw = null; _townKey = new Map(); depthTex = null; trees = null; _ovKey = ''; _pix = null; _ownPrev = null;
   R.ovDirty = true; R._ovFull = true; buildTerrain(); _townKey = new Map(G.cities.map(c => [c.y * M.W + c.x, Math.round(townRadius(c) * 4)])); buildWater(); drawTerritory(true); treeDirty = true;
   if (!houses) { buildCityMeshes(); buildUnitMeshes(); buildFieldMeshes(); }
-  if (clouds) { scene.remove(clouds); clouds.geometry.dispose(); } buildClouds(); grassMask = null; updateGrassMask(); buildGrass();
+  if (clouds) { scene.remove(clouds); clouds.geometry.dispose(); } buildClouds(); buildFarLands(); grassMask = null; updateGrassMask(); buildGrass();
   G3.world = M; lastCityT = -1e9;
   if (warRoom) { scene.remove(warRoom); warRoom = null; }
   let wr = false; try { wr = localStorage.getItem('genesis.war3d') === '1'; } catch (e) { } setWarRoom(wr);
@@ -1492,16 +1580,20 @@ function adaptQuality(dt) {
   if (!(dt > 0) || dt > 0.5 || document.hidden) return;
   _qSum += dt; _qN++; _qT += dt; if (_qT < 4) return;
   const avg = _qSum / _qN; _qT = 0; _qSum = 0; _qN = 0;
-  if (avg < 1 / 40 || _qLevel >= 3 || G3.gfx === 'high') return;
+  if (avg < 1 / 40 || _qLevel >= 3 || G3.gfx === 'high' || G3.gfx === 'ultra') return;
   setQuality(_qLevel + 1);
 }
 // 0 full; 1 standard resolution; 2 also no grass and lighter trees; 3 also coarse shadows
 function setQuality(q) {
-  if (G3.gfx === 'low') q = Math.max(q, 4); if (G3.gfx === 'high') q = Math.min(q, 1);
+  if (G3.gfx === 'low') q = Math.max(q, 4); if (G3.gfx === 'high') q = Math.min(q, 1); if (G3.gfx === 'ultra') q = -1;
   _qLevel = q; G3.quality = q;
   const shadows = q < 4; if (sun.castShadow !== shadows) { sun.castShadow = shadows; } uBump.value = q >= 4 ? 0 : 1; uShipTex.value = q >= 4 ? 0 : 1;
-  if (q >= 1 && renderer.getPixelRatio() > 1) renderer.setPixelRatio(1);
-  const sm = q >= 3 ? 1024 : 2048; if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  const dpr = window.devicePixelRatio || 1, pr = q < 0 ? Math.min(2, Math.max(1.5, dpr)) : q >= 1 ? 1 : Math.min(2, dpr);
+  if (Math.abs(renderer.getPixelRatio() - pr) > 0.01) { renderer.setPixelRatio(pr); renderer.setSize(window.innerWidth, window.innerHeight); }
+  // Ultra: sharper picture (drawn at 1.5x or more and scaled down), finer shadows, thicker grass reaching further
+  const ultra = q < 0; if (!!GR.ultra !== ultra && grass) { GR.ultra = ultra; GR.sp = ultra ? 0.085 : 0.11; GR.half = ultra ? 13 : 9.5; buildGrass(); }
+  sun.shadow.radius = ultra ? 4 : 3;
+  const sm = q < 0 ? 4096 : q >= 3 ? 1024 : 2048; if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   uLeafDetail.value = q >= 2 ? 0 : 1;
 }
 G3.setQuality = setQuality;
