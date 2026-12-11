@@ -71,3 +71,15 @@ The user felt the map was flat, too bright and had harsh shadows, and missed the
 - Softer shadows (shadow intensity 0.55), more fill light, slightly lower sun, exposure 0.98.
 - Muted sky and haze; darker, less neon water with less glare and calmer lagoon foam.
 - A soft dark vignette at the screen edges.
+
+## 3D round 5: life and camera (2026-12-11)
+User feedback after round 4: a huge improvement overall. They wanted swaying grass (without lag); fields as little squares looked odd on the textured land; boats and other moving pieces were weak; borders looked odd; clouds were ellipses; the Chronicle Camera should zoom in cinematically and follow marching troops; and the map should be turnable. They offered to make 3D assets with another designer. Done:
+- Farmland painted into the ground shader: each farmed tile is a patchwork of plots with furrows, hedge gaps and fallow plots (also cheaper: field updates went from ~10.7 to ~2.6 ms).
+- Swaying grass tufts close up, placed and animated entirely on the GPU (off when zoomed out or on low quality).
+- Fluffy cumulus clouds made of soft billboard puffs; clouds drift a little faster while paused.
+- 11 real ship models (galley, trireme, cog, galleon, ironclad, steamer, destroyer, battleship, carrier, submarine, freighter), with sails and flags in the owner's colour.
+- Borders: a painted look, fading to half strength close up.
+- Chronicle Camera: only films telling events (wars, disasters, revolts, wonders...), swoops low and circles; between events it rides behind the largest marching army. Touching the map hands control back for 6 s.
+- Turning the map: right-drag (a right-click still opens the menu), plus a compass widget (⟲ ⟳, click the needle to face north) and the , . keys.
+- ASSETS.md lists the models the user's designer could make (.glb, Y-up, +Z forward, low poly, a "team" material for nation colour).
+Still code-built: soldiers (capsules), aircraft (drawn in 2D), wagons.

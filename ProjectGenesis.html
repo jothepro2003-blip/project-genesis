@@ -8761,7 +8761,7 @@ function initUI() {
   $('#btnHelp').onclick = () => showHelp();
   $('#btnSave').onclick = () => saveGame();
   $('#btnLoad').onclick = () => loadGame();
-  $('#btnCam').onclick = () => { UI.chronCam = !UI.chronCam; $('#btnCam').classList.toggle('on', UI.chronCam); toast(UI.chronCam ? '🎥 Chronicle Camera on — the view will follow major events' : '🎥 Chronicle Camera off'); };
+  $('#btnCam').onclick = () => { UI.chronCam = !UI.chronCam; $('#btnCam').classList.toggle('on', UI.chronCam); toast(UI.chronCam ? '🎥 Chronicle Camera on: it films wars, disasters and revolts up close, and follows marching armies. Touch the map to take over.' : '🎥 Chronicle Camera off'); };
   $('#btnLabels').onclick = () => { UI.labels = !UI.labels; $('#btnLabels').classList.toggle('on', UI.labels); };
   $('#btnClouds').onclick = () => { UI.clouds = !UI.clouds; $('#btnClouds').classList.toggle('on', UI.clouds); };
   $('#btnBustle').onclick = () => cycleBustle();
@@ -8976,7 +8976,7 @@ function initInput() {
       const dx = e.clientX - down.x, dy = e.clientY - down.y;
       if (Math.abs(dx) + Math.abs(dy) > 4) down.moved = true;
       if (painting) { if (performance.now() - lastPaint > 45) paint(e); }
-      else if (down.moved && (UI.tool === 'inspect' || down.b !== 0 || t.t !== 'brush')) { R.cam.x = down.cx - dx / R.cam.z; R.cam.y = down.cy - dy / R.cam.z; clampCam(); }
+      else if (down.moved && !UI.orbit && (UI.tool === 'inspect' || down.b !== 0 || t.t !== 'brush')) { R.cam.x = down.cx - dx / R.cam.z; R.cam.y = down.cy - dy / R.cam.z; clampCam(); }
     }
     if (e.target === cv && !down) UI._hoverE = { clientX: e.clientX, clientY: e.clientY }; else if (e.target !== cv) { UI._hoverE = null; $('#tip').style.display = 'none'; R.hoverPin = null; R.hover = null; }
   });
@@ -9118,13 +9118,16 @@ function hover(e) {
 }
 
 // ---------------- events / chronicle / toasts ----------------
+// how worth filming an event is: wars, disasters and revolts first; routine news (new towns, inventions, trade, successions) is skipped
+const CAM_SCORE = { war: 3, disaster: 3, revolt: 2, wonder: 2, civ: 2, plague: 2, rival: 2, god: 2, famine: 1, peace: 1, religion: 1 };
+function camScore(e) { return CAM_SCORE[e.cat] || 0; }
 function onLog(e) {
   UI.chronDirty = true;
   if (typeof sndLog === 'function') try { sndLog(e); } catch (er) { }
   if (UI.chronHold && catOK(e) && (!UI.cf.annals || e.major)) UI.chronNew++;
   if (e.major) {
     UI.toastQ.push(e); if (UI.toastQ.length > 3) UI.toastQ.shift();
-    if (UI.chronCam && e.x != null) { UI.camQ.push(e); if (UI.camQ.length > 3) UI.camQ.shift(); }
+    if (UI.chronCam && e.x != null && camScore(e) > 0) { UI.camQ.push(e); if (UI.camQ.length > 4) UI.camQ.shift(); }
   }
   if (e.major && e.x != null) R.pinT = 0; // refresh map pins
 }
@@ -9436,7 +9439,7 @@ function frame(now) {
     if (now - _tpsT > 1000) { UI.effTPS = _tpsN * 1000 / (now - _tpsT); _tpsN = 0; _tpsT = now; }
     panKeys(dt);
     if (UI._hoverE) { const he = UI._hoverE; UI._hoverE = null; hover(he); } // at most once a frame
-    if (UI.chronCam && UI.camQ.length && now > UI.camHold) { const e = UI.camQ.shift(); flyTo(e.x + 0.5, e.yy + 0.5, 9); pingAt(e.x, e.yy, e.text, CAT[e.cat].c); UI.camHold = now + 4500; }
+    if (UI.chronCam && UI.camQ.length && now > UI.camHold) { let bi = 0; UI.camQ.forEach((q, i) => { if (camScore(q) >= camScore(UI.camQ[bi])) bi = i; }); const e = UI.camQ.splice(bi, 1)[0]; if (window.G3 && G3.on && G3.cine) { G3.cine(e); UI.camHold = now + 7500; } else { flyTo(e.x + 0.5, e.yy + 0.5, 9); UI.camHold = now + 4500; } pingAt(e.x, e.yy, e.text, CAT[e.cat].c); }
     const _dw0 = performance.now(); drawWorld(dt); const _dw = performance.now() - _dw0;
     if (now - _mmT > 400) { _mmT = now; if (!document.body.classList.contains('nopanels')) drawMinimap($('#minimap')); updateTop(); updateAfford(); if (typeof prayerAfford === 'function') prayerAfford(); gfxWatchdog(now); }
     if (UI.toastQ.length && now - UI.toastT > 1400) { const e = UI.toastQ.shift(); UI.toastT = now; toast(esc(e.text), e.cat, e); }

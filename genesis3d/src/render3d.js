@@ -23,6 +23,10 @@ function fbm(x, y) { return vnoise(x, y) * 0.5 + vnoise(x * 2.1, y * 2.1) * 0.27
 // ---------- state ----------
 let renderer, scene, camera, sun, hemi, sky, waterMat, water, terrain, terrGeo, terrMat, terrTex, terrCanvas, terrCtx, depthTex;
 let HMAX = 9, SUB = 3, Hs = null, Wt = 0, Ht = 0;
+// per-tile farmland (rgb: crop colour as sqrt(linear), a: 1 crop field, 0.5 pasture), per-tile grass density,
+// and the terrain's own colour + height per vertex (for grass to stand on the ground and take its colour)
+let fieldTex = null, fieldData = null, grassMaskTex = null, grassMask = null, groundTex = null, groundData = null;
+const uField = { value: null }, uMapSize = { value: new THREE.Vector2(1, 1) }, uLine = { value: 1 };
 const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpC = new THREE.Color();
 const ray = new THREE.Raycaster(); const uWash = { value: 1 };
 let yaw = 0, tiltAdj = 0; // player orbit (middle mouse / Alt-drag)
@@ -132,15 +136,18 @@ function buildTerrain() {
   terrGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   terrGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   terrGeo.setIndex(new THREE.BufferAttribute(idx, 1));
+  groundData = new Float32Array(nx * ny * 4); groundTex = new THREE.DataTexture(groundData, nx, ny, THREE.RGBAFormat, THREE.FloatType); groundTex.magFilter = groundTex.minFilter = THREE.NearestFilter;
   fillTerrain(0, 0, Wt, Ht);
   // territory overlay texture
   terrCanvas = document.createElement('canvas'); terrCanvas.width = Wt * 4; terrCanvas.height = Ht * 4; terrCtx = terrCanvas.getContext('2d');
   terrTex = new THREE.CanvasTexture(terrCanvas); terrTex.flipY = false; terrTex.colorSpace = THREE.SRGBColorSpace; terrTex.anisotropy = 8;
   terrMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, map: terrTex });
+  fieldData = new Uint8Array(Wt * Ht * 4); fieldTex = new THREE.DataTexture(fieldData, Wt, Ht, THREE.RGBAFormat); fieldTex.magFilter = fieldTex.minFilter = THREE.NearestFilter; fieldTex.needsUpdate = true;
+  uField.value = fieldTex; uMapSize.value.set(Wt, Ht);
   terrMat.onBeforeCompile = sh => {
-    sh.uniforms.uWash = uWash;
+    sh.uniforms.uWash = uWash; sh.uniforms.uField = uField; sh.uniforms.uMapSize = uMapSize; sh.uniforms.uLine = uLine;
     sh.vertexShader = 'varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.fragmentShader = 'varying vec3 vWP; varying vec3 vWN; uniform float uWash;\nfloat th21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\nfloat tn2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(th21(i),th21(i+vec2(1,0)),f.x), mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x), f.y); }\n' + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = 'varying vec3 vWP; varying vec3 vWN; uniform float uWash; uniform sampler2D uField; uniform vec2 uMapSize; uniform float uLine;\nfloat th21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\nfloat tn2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(th21(i),th21(i+vec2(1,0)),f.x), mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x), f.y); }\n' + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `#include <color_fragment>
       // ground texture: patches of dry and lush land, fine grain, and layered rock on steep faces
       vec2 gp = vWP.xz; float landK = smoothstep(0.02, 0.2, vWP.y), slopeK = smoothstep(0.12, 0.45, 1.0 - vWN.y);
       float macro = tn2(gp*0.31 + 7.0)*0.55 + tn2(gp*0.83)*0.3 + tn2(gp*2.1)*0.15;
@@ -152,9 +159,24 @@ function buildTerrain() {
       gc *= 0.8 + dn*0.4;
       float strata = 0.5 + 0.5*sin(vWP.y*16.0 + tn2(gp*1.7)*5.0 + tn2(gp*6.0)*1.5);
       gc *= mix(1.0, 0.78 + strata*0.3, slopeK*landK);
+      // farmland: each farmed tile is split into a patchwork of plots with furrows, hedge gaps and the odd fallow plot
+      vec2 ti = floor(gp); vec4 fd = texture2D(uField, (ti + 0.5) / uMapSize);
+      if (fd.a > 0.01) {
+        vec2 f = fract(gp); vec2 cut = vec2(0.32 + 0.36*th21(ti), 0.32 + 0.36*th21(ti + 17.3));
+        vec2 pid = step(cut, f); vec2 lo = cut*pid, hi = mix(cut, vec2(1.0), pid); vec2 lp = (f - lo)/(hi - lo);
+        float ph = th21(ti*2.0 + pid + 3.1), ph2 = th21(ti*2.0 + pid + 9.7);
+        float edge = min(min(lp.x, 1.0 - lp.x)*(hi.x - lo.x), min(lp.y, 1.0 - lp.y)*(hi.y - lo.y)) + (tn2(gp*11.0) - 0.5)*0.035;
+        float inP = smoothstep(0.012, 0.04, edge);
+        float pasture = step(fd.a, 0.75);
+        float rows = 0.5 + 0.5*sin(mix(f.y, f.x, step(0.5, ph))*6.2831*(11.0 + 6.0*ph2));
+        vec3 crop = fd.rgb*fd.rgb*(0.8 + 0.4*ph2);
+        crop *= mix(0.8 + 0.3*rows, 0.9 + 0.2*tn2(gp*30.0), pasture);
+        if (pasture < 0.5 && ph2 > 0.84) crop = vec3(0.2, 0.14, 0.08)*(0.85 + 0.3*rows);
+        gc = mix(gc, crop*(0.85 + dn*0.3), inP*(1.0 - slopeK*0.6)*landK);
+      }
       diffuseColor.rgb = gc;
       vec4 tcol = texture2D(map, vMapUv);
-      float ta = tcol.a > 0.9 ? tcol.a : tcol.a * uWash;
+      float ta = tcol.a > 0.9 ? tcol.a * uLine * (0.7 + 0.3*tn2(vWP.xz*13.0)) : tcol.a * uWash;
       diffuseColor.rgb = mix(diffuseColor.rgb, tcol.rgb, ta);`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
         // small bumps catch the light, so the ground reads as soil, grass and stone rather than plastic
@@ -200,6 +222,7 @@ function fillTerrain(x0, y0, x1, y1) {
     col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = b;
   }
   terrGeo.attributes.color.needsUpdate = true;
+  if (groundData) { for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const v = j * nx + i; groundData[v * 4] = col[v * 3]; groundData[v * 4 + 1] = col[v * 3 + 1]; groundData[v * 4 + 2] = col[v * 3 + 2]; groundData[v * 4 + 3] = pos[v * 3 + 1]; } groundTex.needsUpdate = true; }
   if (!terrGeo.boundingSphere) { terrGeo.computeBoundingSphere(); terrGeo.computeBoundingBox(); }
   if (depthTex) updateDepthTex();
 }
@@ -828,7 +851,7 @@ function seasonField(k, cold) {
 }
 const WORK_COL = { mine: [0.22, 0.2, 0.2], quarry: [0.7, 0.68, 0.62], lumber: [0.42, 0.28, 0.16], pasture: [0.62, 0.55, 0.4], plant: [0.12, 0.3, 0.12] };
 function updateFields() {
-  const ok = FIELD_OK(); let nf = 0, nw = 0, nd = 0;
+  const ok = FIELD_OK(); let nf = 0, nw = 0, nd = 0; fieldData.fill(0);
   const up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3();
   for (const c of G.cities) {
     const cold = M.temp ? M.temp[c.t] < 0.35 : false;
@@ -841,41 +864,255 @@ function updateFields() {
         const col = WORK_COL[wk] || [0.5, 0.5, 0.5];
         const n = wk === 'pasture' ? 0 : 2 + lv;
         for (let k = 0; k < n && nw < 6000; k++) { const ox = (hash2(t, k) - 0.5) * 0.6, oy = (hash2(k, t) - 0.5) * 0.6, s = 0.08 + hash2(t + k, 3) * 0.06; tmpM.compose(tmpV.set(px + ox, hAt(px + ox, py + oy) - 0.02, py + oy), tmpQ.setFromAxisAngle(up, hash2(t, k + 9) * 3), tmpS.set(s * (wk === 'lumber' ? 2.2 : 1), s * (wk === 'mine' ? 1.6 : 0.8), s)); worksM.setMatrixAt(nw, tmpM); worksM.setColorAt(nw++, tmpC.setRGB(col[0], col[1], col[2])); }
-        if (wk === 'pasture' && nf < 40000) { tmpM.compose(tmpV.set(px, gy + 0.045, py), tmpQ.identity(), tmpS.set(0.9, 1, 0.9)); fields.setMatrixAt(nf, tmpM); fields.setColorAt(nf++, tmpC.setRGB(0.33, 0.5, 0.2)); }
+        if (wk === 'pasture') { const o = t * 4; fieldData[o] = Math.sqrt(0.2) * 255; fieldData[o + 1] = Math.sqrt(0.3) * 255; fieldData[o + 2] = Math.sqrt(0.11) * 255; fieldData[o + 3] = 128; }
         continue;
       }
       if (!ok.has(M.biome[t]) || Math.hypot(x - c.x, y - c.y) > 2.4 || M.cityAt[t] >= 0) continue;
-      for (let k = 0; k < 4 && nf < 40000; k++) {
-        const px = x + 0.27 + (k & 1) * 0.46, py = y + 0.27 + (k >> 1) * 0.46;
-        const e = 0.15, hx = hAt(px + e, py) - hAt(px - e, py), hz = hAt(px, py + e) - hAt(px, py - e);
-        nrm.set(-hx / (2 * e), 1, -hz / (2 * e)).normalize();
-        tmpQ.setFromUnitVectors(up, nrm);
-        // sit the field just above the highest bump under it, so no ground pokes through
-        const h0 = hAt(px, py); let lift = 0; for (const [ox, oy] of [[-0.21, -0.21], [0.21, -0.21], [-0.21, 0.21], [0.21, 0.21], [0, -0.21], [0, 0.21], [-0.21, 0], [0.21, 0]]) { const plane = h0 + (hx * ox + hz * oy) / (2 * e); lift = Math.max(lift, hAt(px + ox, py + oy) - plane); }
-        tmpM.compose(tmpV.set(px, h0 + lift + 0.025, py), tmpQ, tmpS.set(0.42, 1, 0.42));
-        fields.setMatrixAt(nf, tmpM); const col = seasonField(t * 4 + k, cold); fields.setColorAt(nf++, tmpC.setRGB(col[0], col[1], col[2]));
-      }
+      { const col = seasonField(t * 4, cold), o = t * 4; fieldData[o] = Math.sqrt(col[0]) * 255; fieldData[o + 1] = Math.sqrt(col[1]) * 255; fieldData[o + 2] = Math.sqrt(col[2]) * 255; fieldData[o + 3] = 255; }
     }
   }
-  fields.count = nf; worksM.count = nw; derricks.count = nd;
+  fields.count = 0; worksM.count = nw; derricks.count = nd; fieldTex.needsUpdate = true; updateGrassMask();
   for (const m of [fields, worksM, derricks]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 }
+function puffTexture() { // a soft, lumpy cotton-ball sprite
+  const S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S; const x = cv.getContext('2d');
+  for (let k = 0; k < 26; k++) {
+    const a = hash2(k, 51) * 6.283, r = Math.pow(hash2(k, 52), 0.7) * S * 0.24, px = S / 2 + Math.cos(a) * r, py = S / 2 + Math.sin(a) * r * 0.8, rr = S * (0.12 + hash2(k, 53) * 0.16);
+    const g = x.createRadialGradient(px, py, 0, px, py, rr); g.addColorStop(0, 'rgba(255,255,255,0.55)'); g.addColorStop(0.6, 'rgba(255,255,255,0.25)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(px, py, rr, 0, 6.283); x.fill();
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.NoColorSpace; return t;
+}
 function buildClouds() {
-  const g = new THREE.IcosahedronGeometry(1, 2);
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x8090a0, emissiveIntensity: 0.55, roughness: 1, transparent: true, opacity: 0.5, depthWrite: false });
-  const N = Math.round(Wt * Ht / 1400), P = 12;
-  clouds = new THREE.InstancedMesh(g, mat, N * P); clouds.castShadow = false; clouds.frustumCulled = false; clouds.renderOrder = 3; scene.add(clouds);
-  cloudData = [];
-  for (let i = 0; i < N; i++) { const cx = hash2(i, 1) * Wt * 1.2 - Wt * 0.1, cy = hash2(i, 2) * Ht, s = 1.6 + hash2(i, 3) * 2.2; const puffs = []; for (let k = 0; k < P; k++) puffs.push([(hash2(i, k + 10) - 0.5) * s * 3.2, (hash2(i, k + 20) - 0.5) * s * 0.3, (hash2(i, k + 30) - 0.5) * s * 1.6, s * (0.4 + hash2(i, k + 40) * 0.5)]); cloudData.push({ x: cx, y: cy, h: HMAX + 5 + hash2(i, 4) * 3, puffs }); }
+  // cumulus clouds: each a heap of soft billboard puffs, flat-bottomed and grey underneath, bright on top
+  const N = Math.max(6, Math.round(Wt * Ht / 1100)), pos = [], size = [], shade = [];
+  for (let i = 0; i < N; i++) {
+    const cx = hash2(i, 1) * Wt * 1.3 - Wt * 0.15, cz = hash2(i, 2) * Ht, s = 1.4 + hash2(i, 3) * 2.0, h = HMAX + 5 + hash2(i, 4) * 3;
+    const P = 14 + Math.round(hash2(i, 5) * 14);
+    for (let k = 0; k < P; k++) {
+      const u = hash2(i, k + 10) - 0.5, v = hash2(i, k + 30) - 0.5, up = hash2(i, k + 20);
+      const ox = u * s * 3.4, oz = v * s * 1.8, core = 1 - Math.min(1, Math.hypot(u * 2, v * 2));
+      const oy = up * s * 0.9 * (0.3 + core);
+      pos.push(cx + ox, h + oy, cz + oz); size.push(s * (0.9 + core * 0.9 + hash2(i, k + 40) * 0.5)); shade.push(clamp(oy / (s * 1.1), 0, 1));
+    }
+  }
+  const pl = new THREE.PlaneGeometry(1, 1), geo = new THREE.InstancedBufferGeometry();
+  geo.index = pl.index; geo.attributes.position = pl.attributes.position; geo.attributes.uv = pl.attributes.uv;
+  geo.setAttribute('aPos', new THREE.InstancedBufferAttribute(new Float32Array(pos), 3)); geo.setAttribute('aSize', new THREE.InstancedBufferAttribute(new Float32Array(size), 1)); geo.setAttribute('aShade', new THREE.InstancedBufferAttribute(new Float32Array(shade), 1));
+  geo.instanceCount = size.length;
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false,
+    uniforms: { uTex: { value: puffTexture() }, uWind: { value: 0 }, uSpan: { value: Wt * 1.3 }, uX0: { value: -Wt * 0.15 }, uOp: { value: 0.6 }, uSun: { value: new THREE.Vector3(0.6, 0.62, 0.38) } },
+    vertexShader: `attribute vec3 aPos; attribute float aSize; attribute float aShade; uniform float uWind; uniform float uSpan; uniform float uX0; varying vec2 vUv; varying float vSh;
+      void main(){ vec3 c = aPos; c.x = uX0 + mod(c.x - uX0 + uWind, uSpan);
+        vec4 mv = viewMatrix*vec4(c, 1.0); float a = aSize*7.3; float ca = cos(a), sa = sin(a);
+        vec2 q = vec2(position.x*ca - position.y*sa, position.x*sa + position.y*ca);
+        mv.xy += q*aSize*2.2; vUv = uv; vSh = aShade; gl_Position = projectionMatrix*mv; }`,
+    fragmentShader: `uniform sampler2D uTex; uniform float uOp; varying vec2 vUv; varying float vSh;
+      void main(){ float a = texture2D(uTex, vUv).a; if (a < 0.01) discard;
+        float lit = clamp(vSh*0.7 + vUv.y*0.5, 0.0, 1.0);
+        vec3 c = mix(vec3(0.5, 0.54, 0.6), vec3(1.0, 0.97, 0.92), lit);
+        gl_FragColor = vec4(c, a*uOp);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  clouds = new THREE.Mesh(geo, mat); clouds.frustumCulled = false; clouds.renderOrder = 3; scene.add(clouds);
+  cloudData = { wind: 0 };
 }
 function updateClouds(dt, zoomT) {
-  const op = clamp(1 - zoomT * 1.8, 0, 1) * 0.5; clouds.material.opacity = op; clouds.visible = op > 0.02; if (!clouds.visible) return;
-  let n = 0; const wind = 0.35;
-  for (const c of cloudData) {
-    c.x += wind * dt * (UI.speed ? 1 + UI.speed * 0.5 : 0.3); if (c.x > Wt * 1.15) c.x -= Wt * 1.3;
-    for (const [ox, oy, oz, s] of c.puffs) { tmpM.compose(tmpV.set(c.x + ox, c.h + oy, c.y + oz), tmpQ.identity(), tmpS.set(s * 1.3, s * 0.32, s)); clouds.setMatrixAt(n++, tmpM); }
+  const op = clamp(1 - zoomT * 1.8, 0, 1) * 0.75; clouds.material.uniforms.uOp.value = op; clouds.visible = op > 0.02;
+  cloudData.wind += 0.35 * dt * (UI.speed ? 1 + UI.speed * 0.5 : 0.6);
+  clouds.material.uniforms.uWind.value = cloudData.wind;
+}
+
+// ---------- grass ----------
+// Close up, tufts of grass stand on the meadows and sway in the wind. They are placed on a fixed lattice around
+// the point the camera looks at, entirely on the graphics card: each tuft reads the ground's height and colour
+// from textures, so the CPU does no work per tuft. Far out, or on a slow machine, there is no grass at all.
+let grass = null; const GR = { sp: 0.08, half: 7.5 };
+const GRASS_D = () => { const d = {}; d[B.GRASS] = 1; d[B.PLAINS] = 0.85; d[B.SAVANNA] = 0.7; d[B.HILLS] = 0.75; d[B.TUNDRA] = 0.35; d[B.SWAMP] = 0.6; d[B.FOREST] = 0.55; d[B.TAIGA] = 0.4; d[B.JUNGLE] = 0.6; return d; };
+function updateGrassMask() {
+  if (!grassMask || grassMask.length !== Wt * Ht) { grassMask = new Uint8Array(Wt * Ht); grassMaskTex = new THREE.DataTexture(grassMask, Wt, Ht, THREE.RedFormat); grassMaskTex.magFilter = grassMaskTex.minFilter = THREE.LinearFilter; grassMaskTex.unpackAlignment = 1; if (grass) grass.material.uniforms.uMask.value = grassMaskTex; }
+  const D = GRASS_D();
+  for (let i = 0; i < Wt * Ht; i++) { let v = isLand(i) ? (D[M.biome[i]] || 0) : 0; if (M.cityAt[i] >= 0 || (fieldData && fieldData[i * 4 + 3] > 200)) v = 0; else if (fieldData && fieldData[i * 4 + 3] > 0) v *= 0.6; grassMask[i] = v * 255; }
+  grassMaskTex.needsUpdate = true;
+}
+function buildGrass() {
+  if (grass) { scene.remove(grass); grass.geometry.dispose(); grass = null; }
+  if (!grassMaskTex) updateGrassMask();
+  // a tuft: three thin tapering blades fanned around the root, 0..1 high
+  const P = [];
+  for (let b = 0; b < 3; b++) { const a = b * 2.1 + 0.3, ca = Math.cos(a), sa = Math.sin(a), w = 0.26, lean = 0.3; P.push(-w * sa, 0, -w * ca, w * sa, 0, w * ca, ca * lean, 1, -sa * lean); }
+  const base = new THREE.BufferGeometry(); base.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  const geo = new THREE.InstancedBufferGeometry(); geo.index = null; geo.attributes.position = base.attributes.position;
+  const n = Math.round(GR.half * 2 / GR.sp), off = new Float32Array(n * n * 2);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { off[(j * n + i) * 2] = (i - n / 2) * GR.sp; off[(j * n + i) * 2 + 1] = (j - n / 2) * GR.sp; }
+  geo.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 2)); geo.instanceCount = n * n;
+  const nx = Wt * SUB + 1, ny = Ht * SUB + 1;
+  const mat = new THREE.ShaderMaterial({
+    fog: true, side: THREE.DoubleSide,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uCenter: { value: new THREE.Vector2() }, uFocus: { value: new THREE.Vector2() }, uTime: { value: 0 }, uShow: { value: 0 }, uR: { value: GR.half }, uSub: { value: SUB }, uGSize: { value: new THREE.Vector2(nx, ny) }, uMapSize: { value: new THREE.Vector2(Wt, Ht) }, uSp: { value: GR.sp }, uHmax: { value: HMAX } }]),
+    vertexShader: `uniform vec2 uCenter; uniform vec2 uFocus; uniform float uTime; uniform float uShow; uniform float uR; uniform float uSub; uniform vec2 uGSize; uniform vec2 uMapSize; uniform float uSp; uniform float uHmax;
+      uniform sampler2D uGround; uniform sampler2D uMask; attribute vec2 aOff; varying vec3 vCol; varying float vTip;
+      #include <fog_pars_vertex>
+      float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
+      vec4 ground(vec2 wp){ vec2 g = clamp(wp*uSub, vec2(0.0), uGSize - 1.001); ivec2 i = ivec2(floor(g)); vec2 f = fract(g);
+        vec4 a = texelFetch(uGround, i, 0), b = texelFetch(uGround, i + ivec2(1, 0), 0), c = texelFetch(uGround, i + ivec2(0, 1), 0), d = texelFetch(uGround, i + ivec2(1, 1), 0);
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+      void main(){
+        vec2 cell = uCenter + aOff; float r1 = hh(cell), r2 = hh(cell + 7.7), r3 = hh(cell + 3.3);
+        vec2 wp = cell + (vec2(r1, r2) - 0.5)*uSp*0.9;
+        float fade = 1.0 - smoothstep(0.55, 1.0, length(wp - uFocus)/uR);
+        float dens = texture2D(uMask, wp/uMapSize).r;
+        vec4 gd = ground(wp - 0.5/uSub*0.0);
+        float ok = step(r3, dens*fade*uShow) * step(0.06, gd.a) * (1.0 - step(uHmax*0.62, gd.a));
+        float ht = (0.08 + 0.08*r1)*ok*(0.5 + 0.5*fade);
+        float ang = r2*6.2831, ca = cos(ang), sa = sin(ang);
+        vec3 p = position; p.xz = vec2(p.x*ca - p.z*sa, p.x*ca*0.0 + p.x*sa + p.z*ca);
+        float t = position.y;
+        // wind: a steady lean plus gusts that roll across the meadow
+        float gust = sin(uTime*1.3 + wp.x*0.35 + wp.y*0.22)*0.5 + 0.5;
+        float sway = (0.35 + 0.65*gust)*(0.6 + 0.4*sin(uTime*4.1 + r1*20.0 + wp.x*2.0));
+        vec3 pos = vec3(wp.x, gd.a - 0.01, wp.y) + vec3(p.x*ht*0.6, t*ht, p.z*ht*0.6);
+        pos.xz += vec2(0.8, 0.45)*t*t*ht*0.9*sway;
+        vCol = gd.rgb*(0.75 + 0.35*r3); vTip = t;
+        vec4 mvPosition = viewMatrix*vec4(pos, 1.0); gl_Position = projectionMatrix*mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `varying vec3 vCol; varying float vTip;
+      #include <fog_pars_fragment>
+      void main(){ vec3 c = vCol*mix(0.5, 1.12, vTip) + vec3(0.012, 0.018, 0.0)*vTip; gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`,
+  });
+  mat.uniforms.uGround = { value: groundTex }; mat.uniforms.uMask = { value: grassMaskTex };
+  grass = new THREE.Mesh(geo, mat); grass.frustumCulled = false; grass.visible = false; scene.add(grass);
+}
+function updateGrass() {
+  if (!grass) return;
+  const show = smooth(20, 30, R.cam.z) * (_qLevel >= 2 ? 0 : 1);
+  grass.visible = show > 0.01; if (!grass.visible) return;
+  const u = grass.material.uniforms, cx = R.cam.x, cy = R.cam.y;
+  u.uCenter.value.set(Math.floor(cx / GR.sp) * GR.sp, Math.floor(cy / GR.sp) * GR.sp); u.uFocus.value.set(cx, cy); u.uTime.value = R.time; u.uShow.value = show;
+}
+
+// ---------- ships ----------
+// Real little ship models, one per kind, built from parts: a shaped hull (pointed bow, transom stern, sheer),
+// masts with billowing sails, oars, castles, funnels, turrets, flight decks. Each kind is two instanced meshes:
+// the body in its own colours and the accents (sails, flags, stripes) in the owner's colour.
+function colGeo(g, c) { g = g.index ? g.toNonIndexed() : g; const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c[0]; a[i * 3 + 1] = c[1]; a[i * 3 + 2] = c[2]; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (g.attributes.uv) g.deleteAttribute('uv'); if (!g.attributes.normal) g.computeVertexNormals(); return g; }
+function joinGeos(parts) { // [geometry, colour] list -> one non-indexed geometry with colours
+  const gs = parts.map(([g, c]) => colGeo(g, c)); let n = 0; for (const g of gs) n += g.attributes.position.count;
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3), C = new Float32Array(n * 3); let o = 0;
+  for (const g of gs) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); C.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; }
+  const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(P, 3)); out.setAttribute('normal', new THREE.BufferAttribute(N, 3)); out.setAttribute('color', new THREE.BufferAttribute(C, 3)); return out;
+}
+function hullGeo(L, W, D, o = {}) {
+  const n = 12, sheer = o.sheer != null ? o.sheer : 0.35, stern = o.stern != null ? o.stern : 0.7, keel = -D * 0.55, chine = o.flat ? keel * 0.6 : D * 0.05;
+  const secs = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, x = (t - 0.5) * L;
+    let w = t < 0.55 ? stern + (1 - stern) * smooth(0, 0.55, t) : Math.pow(Math.cos((t - 0.55) / 0.45 * Math.PI / 2), o.blunt ? 0.45 : 0.8);
+    w *= W / 2; const yd = D * (1 + sheer * Math.pow(2 * t - 1, 2) * (t > 0.5 ? 1.3 : 0.8));
+    secs.push([[x, yd, -w], [x, chine, -w * 0.92], [x, keel, 0], [x, chine, w * 0.92], [x, yd, w]]);
   }
-  clouds.count = n; clouds.instanceMatrix.needsUpdate = true;
+  const P = [], q = (a, b, c, d) => P.push(...a, ...b, ...c, ...a, ...c, ...d);
+  for (let i = 0; i < n; i++) { const A = secs[i], Bs = secs[i + 1]; for (let k = 0; k < 4; k++) q(A[k], Bs[k], Bs[k + 1], A[k + 1]); }
+  const hull = new THREE.BufferGeometry(); hull.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); hull.computeVertexNormals();
+  const DP = []; for (let i = 0; i < n; i++) { const A = secs[i], Bs = secs[i + 1], l0 = A[0], r0 = A[4], l1 = Bs[0], r1 = Bs[4]; DP.push(...l0, ...r0, ...r1, ...l0, ...r1, ...l1); }
+  const s0 = secs[0]; DP.push(...s0[0], ...s0[2], ...s0[4], ...s0[0], ...s0[1], ...s0[2], ...s0[2], ...s0[3], ...s0[4]);
+  const deck = new THREE.BufferGeometry(); deck.setAttribute('position', new THREE.Float32BufferAttribute(DP, 3)); deck.computeVertexNormals();
+  // the deck faces up (and the transom out) whichever way its triangles were wound
+  const nn = deck.attributes.normal.array; for (let i = 0; i < nn.length; i += 3) if (nn[i + 1] < 0) { nn[i] *= -1; nn[i + 1] *= -1; nn[i + 2] *= -1; }
+  return [hull, deck];
+}
+function sailGeo(w, h, belly, tri) { // a sail in the y-z plane (facing +x) that bulges forward with the wind
+  const g = new THREE.PlaneGeometry(w, h, 6, 5); g.rotateY(Math.PI / 2); const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const z = p.getZ(i), y = p.getY(i), u = z / w + 0.5, v = y / h + 0.5; if (tri) p.setZ(i, z * (1 - v) + (-w / 2) * v * 0.0 + (z * 0) ); p.setX(i, belly * Math.sin(Math.PI * u) * Math.sin(Math.PI * (0.15 + v * 0.85))); }
+  if (tri) for (let i = 0; i < p.count; i++) { const y = p.getY(i), v = y / h + 0.5, z = p.getZ(i); p.setZ(i, -w / 2 + (z + w / 2) * (1 - v)); }
+  g.computeVertexNormals(); return g;
+}
+const cyl = (r0, r1, h, s = 6) => new THREE.CylinderGeometry(r0, r1, h, s);
+const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+const at = (g, x, y, z, ry = 0, rz = 0, rx = 0) => { if (rx) g.rotateX(rx); if (rz) g.rotateZ(rz); if (ry) g.rotateY(ry); g.translate(x, y, z); return g; };
+const WOOD = [0.3, 0.19, 0.11], DECK = [0.52, 0.38, 0.24], DARKW = [0.18, 0.12, 0.07], STEEL = [0.32, 0.34, 0.37], STEEL2 = [0.22, 0.23, 0.25], WHITE = [0.85, 0.84, 0.8], BLACK = [0.06, 0.06, 0.07], RED = [0.45, 0.08, 0.06];
+function shipModel(kind) { // returns [bodyParts, accentParts]
+  const B = [], A = [];
+  const mast = (x, h, r = 0.012) => B.push([at(cyl(r * 0.7, r, h), x, h / 2, 0), DARKW]);
+  const flag = (x, y, s = 1) => A.push([at(box(0.001, 0.035 * s, 0.06 * s), x, y, -0.03 * s), [1, 1, 1]]);
+  if (kind === 'galley' || kind === 'trireme') {
+    const L = kind === 'trireme' ? 0.68 : 0.58, [h, d] = hullGeo(L, 0.13, 0.06, { sheer: 0.9, stern: 0.5 }); B.push([h, WOOD], [d, DECK]);
+    if (kind === 'trireme') { B.push([at(cyl(0.004, 0.018, 0.08, 5), L / 2 + 0.02, -0.01, 0, 0, Math.PI / 2), [0.5, 0.35, 0.15]]); A.push([at(box(L * 0.8, 0.012, 0.135), 0, 0.045, 0), [1, 1, 1]]); }
+    for (let k = 0; k < 8; k++) for (const sd of [-1, 1]) B.push([at(box(0.008, 0.006, 0.14), -L * 0.32 + k * L * 0.085, 0.03, sd * 0.11, 0, 0, sd * 0.35), DARKW]);
+    mast(0.02, 0.32); B.push([at(box(0.008, 0.008, 0.26), 0.02, 0.3, 0), DARKW]); A.push([at(sailGeo(0.25, 0.2, 0.035), 0.025, 0.2, 0), [1, 1, 1]]); flag(-L / 2 + 0.02, 0.13);
+  } else if (kind === 'cog') {
+    const [h, d] = hullGeo(0.46, 0.2, 0.1, { sheer: 0.3, stern: 0.85, blunt: true }); B.push([h, WOOD], [d, DECK]);
+    B.push([at(box(0.1, 0.06, 0.18), -0.17, 0.13, 0), WOOD], [at(box(0.07, 0.05, 0.14), 0.18, 0.14, 0), WOOD]);
+    mast(0, 0.46, 0.016); B.push([at(box(0.01, 0.01, 0.34), 0.0, 0.43, 0), DARKW]); A.push([at(sailGeo(0.32, 0.27, 0.06), 0.008, 0.29, 0), [1, 1, 1]]); flag(0, 0.48, 1.3);
+  } else if (kind === 'galleon') {
+    const [h, d] = hullGeo(0.7, 0.2, 0.1, { sheer: 0.45, stern: 0.8 }); B.push([h, WOOD], [d, DECK]);
+    B.push([at(box(0.16, 0.08, 0.19), -0.26, 0.15, 0), WOOD], [at(box(0.06, 0.014, 0.205), 0, 0.085, 0), [0.62, 0.48, 0.18]]);
+    for (const [x, hh, s] of [[-0.14, 0.42, 0.8], [0.04, 0.55, 1], [0.21, 0.44, 0.8]]) {
+      mast(x, hh, 0.013);
+      A.push([at(sailGeo(0.3 * s, 0.17 * s, 0.045), x + 0.006, hh * 0.45, 0), [1, 1, 1]], [at(sailGeo(0.22 * s, 0.13 * s, 0.035), x + 0.006, hh * 0.78, 0), [1, 1, 1]]);
+      B.push([at(box(0.008, 0.008, 0.32 * s), x, hh * 0.62, 0), DARKW]);
+    }
+    B.push([at(cyl(0.004, 0.007, 0.22), 0.4, 0.13, 0, 0, -1.15), DARKW]); A.push([at(sailGeo(0.14, 0.12, 0.02, true), 0.33, 0.15, 0), [1, 1, 1]]); flag(0.04, 0.58, 1.4);
+  } else if (kind === 'ironclad' || kind === 'steamer') {
+    const ir = kind === 'ironclad', [h, d] = hullGeo(0.64, 0.17, 0.08, { sheer: 0.15, stern: 0.75 }); B.push([h, ir ? STEEL2 : BLACK], [d, ir ? STEEL : DECK]);
+    B.push([at(box(0.22, 0.06, 0.12), -0.04, 0.11, 0), ir ? STEEL : WHITE], [at(cyl(0.022, 0.025, 0.16, 8), 0.0, 0.2, 0), ir ? BLACK : [0.12, 0.12, 0.12]]);
+    A.push([at(cyl(0.0265, 0.0265, 0.03, 8), 0.0, 0.24, 0), [1, 1, 1]]);
+    if (ir) { B.push([at(cyl(0.045, 0.05, 0.04, 10), 0.18, 0.1, 0), STEEL2], [at(cyl(0.008, 0.008, 0.11, 5), 0.25, 0.11, 0, 0, Math.PI / 2), BLACK]); }
+    else { mast(0.2, 0.3, 0.008); mast(-0.2, 0.26, 0.008); B.push([at(box(0.07, 0.004, 0.14), -0.04, 0.142, 0), WOOD]); }
+    flag(-0.3, 0.13);
+  } else if (kind === 'destroyer' || kind === 'battleship') {
+    const bs = kind === 'battleship', L = bs ? 0.86 : 0.72, W = bs ? 0.2 : 0.12, [h, d] = hullGeo(L, W, bs ? 0.085 : 0.07, { sheer: 0.2, stern: 0.6 }); B.push([h, STEEL2], [d, STEEL]);
+    const turret = (x, rev) => { B.push([at(cyl(W * 0.24, W * 0.28, 0.035, 10), x, 0.105, 0), STEEL]); for (const z of bs ? [-0.015, 0.015] : [0]) B.push([at(cyl(0.006, 0.006, bs ? 0.14 : 0.08, 5), x + (rev ? -1 : 1) * (bs ? 0.08 : 0.05), 0.11, z, 0, Math.PI / 2), STEEL2]); };
+    turret(L * 0.3); turret(L * 0.16); turret(-L * 0.3, true);
+    B.push([at(box(bs ? 0.16 : 0.12, 0.07, W * 0.6), -0.0, 0.12, 0), STEEL], [at(box(0.06, bs ? 0.12 : 0.08, W * 0.4), 0.03, 0.2, 0), STEEL], [at(box(0.07, 0.012, W * 0.62), 0.04, bs ? 0.27 : 0.24, 0), [0.15, 0.16, 0.18]]);
+    B.push([at(cyl(0.02, 0.024, 0.09, 8), -0.08, 0.2, 0), STEEL2]); if (!bs) B.push([at(cyl(0.018, 0.022, 0.08, 8), -0.14, 0.19, 0), STEEL2]);
+    B.push([at(cyl(0.004, 0.006, 0.16), 0.0, 0.33, 0), STEEL2]);
+    A.push([at(box(L * 0.35, 0.012, W * 0.98), L * 0.3, 0.05, 0), [1, 1, 1]]); flag(-L / 2 + 0.03, 0.15);
+  } else if (kind === 'carrier') {
+    const [h] = hullGeo(0.9, 0.2, 0.09, { sheer: 0.05, stern: 0.85 }); B.push([h, STEEL2]);
+    B.push([at(box(0.94, 0.02, 0.26), 0.02, 0.11, 0), [0.24, 0.25, 0.27]], [at(box(0.86, 0.002, 0.008), 0.02, 0.121, 0), [0.8, 0.78, 0.6]]);
+    B.push([at(box(0.14, 0.09, 0.045), -0.05, 0.165, 0.1), STEEL], [at(cyl(0.004, 0.006, 0.1), -0.05, 0.25, 0.1), STEEL2]);
+    for (let k = 0; k < 4; k++) B.push([at(box(0.05, 0.008, 0.045), -0.3 + k * 0.08, 0.125, -0.05, 0.3), [0.4, 0.42, 0.45]]);
+    A.push([at(box(0.08, 0.004, 0.08), 0.32, 0.122, 0), [1, 1, 1]]); flag(-0.05, 0.3);
+  } else if (kind === 'submarine') {
+    B.push([at(new THREE.CapsuleGeometry(0.04, 0.5, 4, 10), 0, -0.005, 0, 0, Math.PI / 2), BLACK]);
+    B.push([at(box(0.08, 0.07, 0.025), 0.06, 0.06, 0), [0.1, 0.1, 0.11]], [at(box(0.035, 0.004, 0.09), 0.07, 0.07, 0), [0.1, 0.1, 0.11]], [at(cyl(0.003, 0.003, 0.05), 0.04, 0.12, 0), STEEL]);
+    A.push([at(box(0.082, 0.012, 0.027), 0.06, 0.08, 0), [1, 1, 1]]);
+  } else { // freighter: long hull, rows of containers, bridge aft
+    const [h, d] = hullGeo(0.8, 0.17, 0.08, { sheer: 0.12, stern: 0.85 }); B.push([h, RED], [d, [0.3, 0.3, 0.3]]);
+    B.push([at(box(0.1, 0.12, 0.14), -0.3, 0.15, 0), WHITE], [at(cyl(0.02, 0.022, 0.07, 8), -0.36, 0.24, 0), BLACK]);
+    const CC = [[0.55, 0.2, 0.1], [0.15, 0.3, 0.45], [0.6, 0.5, 0.15], [0.2, 0.4, 0.22], [0.4, 0.4, 0.42]];
+    for (let r = 0; r < 6; r++) for (let l = 0; l < 2; l++) B.push([at(box(0.075, 0.035, 0.13), -0.18 + r * 0.085, 0.105 + l * 0.037, 0), CC[(r * 3 + l * 2) % 5]]);
+    A.push([at(box(0.005, 0.03, 0.05), -0.36, 0.3, -0.025), [1, 1, 1]]);
+  }
+  return [B, A];
+}
+const SHIP_KINDS = ['galley', 'trireme', 'cog', 'galleon', 'ironclad', 'steamer', 'destroyer', 'battleship', 'carrier', 'submarine', 'freighter'];
+let ships = null;
+function buildShips() {
+  ships = {};
+  for (const k of SHIP_KINDS) {
+    const [b, a] = shipModel(k);
+    const body = new THREE.InstancedMesh(joinGeos(b), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: k === 'galley' || k === 'trireme' || k === 'cog' || k === 'galleon' ? 0 : 0.25 }), 800);
+    const acc = new THREE.InstancedMesh(joinGeos(a), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 800);
+    for (const m of [body, acc]) { m.count = 0; m.castShadow = true; m.frustumCulled = false; scene.add(m); }
+    ships[k] = { body, acc, n: 0 };
+  }
+}
+const _shipE = new THREE.Euler();
+function placeShip(kind, x, z, s, dir, bob, roll, col) {
+  const S = ships[kind] || ships.galley; if (S.n >= 800) return;
+  _shipE.set(roll, -dir, bob * 2, 'YXZ'); tmpQ.setFromEuler(_shipE);
+  tmpM.compose(tmpV.set(x, 0.008 + bob * (kind === 'submarine' ? 0.3 : 1), z), tmpQ, tmpS.set(s, s, s));
+  S.body.setMatrixAt(S.n, tmpM); S.acc.setMatrixAt(S.n, tmpM); S.acc.setColorAt(S.n, tmpC.setRGB(col[0], col[1], col[2])); S.n++;
 }
 
 // ---------- armies, ships, caravans and travellers ----------
@@ -910,6 +1147,7 @@ function buildUnitMeshes() {
   loads = new THREE.InstancedMesh(load, glowMatSoft(), 3000);
   folk = new THREE.InstancedMesh(body, std(0.8), 8000);
   for (const m of [soldiers, banners, hulls, sails, wagons, covers, loads, folk]) { m.castShadow = true; m.count = 0; m.frustumCulled = false; scene.add(m); }
+  buildShips();
 }
 function glowMatSoft() { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }); m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.4;'); }; return m; }
 const UH = new Map(); // unit id -> smoothed heading
@@ -918,6 +1156,7 @@ function updateUnits() {
   const big = clamp(26 / Math.max(1, R.cam.z), 1, 1.6), showFolk = R.cam.z >= 9; // true size; far out the roads go quiet // travellers grow when the camera is far out
   const set = (m, n, x, y, z, s, rot, c) => { tmpM.compose(tmpV.set(x, y, z), tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot), tmpS.set(s, s, s)); m.setMatrixAt(n, tmpM); m.setColorAt(n, tmpC.setRGB(c[0], c[1], c[2])); };
   const sp = typeof smoothPos === 'function';
+  for (const k in ships) ships[k].n = 0;
   for (const u of G.units) {
     if (u.dead) continue; const civ = G.civs[u.civ]; if (!civ) continue;
     const tx = (u.ox + (u.x - u.ox) * a) + 0.5, ty = (u.oy + (u.y - u.oy) * a) + 0.5;
@@ -929,7 +1168,7 @@ function updateUnits() {
     const t = Math.floor(px) + Math.floor(py) * M.W, sea = u.sea || (t >= 0 && t < M.N && isWater(t));
     const bob = Math.sin(R.time * 2 + u.id) * 0.02;
     if (u.type === 'army') {
-      if (sea) { if (nh < 2000) { set(hulls, nh, px, 0.02 + bob, py, 1, rot, [0.35, 0.25, 0.17]); set(sails, nh, px, 0.02 + bob, py, 1, rot, [0.92, 0.9, 0.84].map((v, i) => v * 0.7 + col[i] * 0.3)); nh++; } continue; }
+      if (sea) { const kind = typeof shipClass === 'function' ? shipClass(civ, true, u.id) : 'galley'; const sail = kind === 'galley' || kind === 'trireme' || kind === 'cog' || kind === 'galleon'; placeShip(kind, px, py, 1.15, dir, bob, Math.sin(R.time * 1.3 + u.id) * 0.06, sail ? [0.9, 0.87, 0.8].map((v, i) => v * 0.55 + col[i] * 0.45) : col); continue; }
       const figs = clamp(Math.round(Math.log10(Math.max(30, u.soldiers)) * 4 - 4), 2, 24), gy = hAt(px, py);
       const cols = Math.ceil(Math.sqrt(figs)), cosr = Math.cos(dir), sinr = Math.sin(dir);
       for (let k = 0; k < figs && ns < 6000; k++) {
@@ -943,7 +1182,7 @@ function updateUnits() {
     }
     // civilians
     if (!showFolk) continue;
-    if (sea) { if (nh < 2000) { const s = 0.55 * big; set(hulls, nh, px, 0.02 + bob, py, s, rot, [0.45, 0.32, 0.2]); set(sails, nh, px, 0.02 + bob, py, s, rot, u.type === 'caravan' ? col.map(v => v * 0.6 + 0.35) : [0.95, 0.93, 0.88]); nh++; } continue; }
+    if (sea) { const kind = typeof shipClass === 'function' ? shipClass(civ, false, u.id) : 'cog'; placeShip(kind, px, py, 0.7 * big, dir, bob, Math.sin(R.time * 1.5 + u.id) * 0.07, u.type === 'caravan' ? col.map(v => v * 0.55 + 0.4) : [0.93, 0.9, 0.84]); continue; }
     const gy = hAt(px, py), cosr = Math.cos(dir), sinr = Math.sin(dir), roll = Math.abs(Math.sin(R.time * 7 + u.id)) * 0.006;
     if (u.type === 'caravan' || u.type === 'settler') {
       if (nw >= 3000) continue; const s = 1.15 * big;
@@ -959,7 +1198,33 @@ function updateUnits() {
   }
   soldiers.count = ns; banners.count = nb; hulls.count = sails.count = nh; wagons.count = covers.count = loads.count = nw; folk.count = nfk;
   for (const m of [soldiers, banners, hulls, sails, wagons, covers, loads, folk]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+  if (G3._showcase) { const [sx, sz] = G3._showcase; SHIP_KINDS.forEach((k, i) => placeShip(k, sx + (i % 4) * 1.1, sz + Math.floor(i / 4) * 0.7, 1.15, 0.5, Math.sin(R.time * 2 + i) * 0.02, 0.03, [0.75, 0.2, 0.15])); }
+  for (const k in ships) { const S = ships[k]; S.body.count = S.acc.count = S.n; if (S.n) { S.body.instanceMatrix.needsUpdate = S.acc.instanceMatrix.needsUpdate = true; S.acc.instanceColor.needsUpdate = true; } }
   if (UH.size > 4000) UH.clear();
+}
+
+
+// ---------- cinematic chronicle camera ----------
+// With the Chronicle Camera on, the view swoops down on the most telling event, lowers towards the horizon and
+// slowly circles it. Between events it rides behind the largest army on the march. Any touch of the map hands
+// the camera back to the player for a while.
+const CINE = { until: 0, army: -1, armyT: 0, userT: -1e9 };
+G3.cine = e => { if (performance.now() - CINE.userT < 6000) return; CINE.until = performance.now() + 7000; CINE.army = -1; R.fly = { x: e.x + 0.5, y: e.yy + 0.5, z: 30 }; };
+function angTo(a, b, k) { let d = b - a; d = Math.atan2(Math.sin(d), Math.cos(d)); return a + d * k; }
+function cineFrame(dt) {
+  if (!UI.chronCam) { CINE.army = -1; return; }
+  const now = performance.now(); if (now - CINE.userT < 6000) return;
+  const k = 1 - Math.pow(0.5, dt); tiltAdj += (0.28 - tiltAdj) * k * 0.5;
+  if (now < CINE.until) { yaw += dt * 0.09; return; }
+  // follow an army on the march
+  let u = CINE.army >= 0 ? G.units.find(v => v.id === CINE.army && !v.dead && v.state === 'move') : null;
+  if (!u || now - CINE.armyT > 25000) {
+    let best = null, bs = 0; for (const v of G.units) if (v.type === 'army' && !v.dead && v.state === 'move' && v.id !== CINE.army && v.soldiers > bs) { bs = v.soldiers; best = v; }
+    if (best) { u = best; CINE.army = best.id; CINE.armyT = now; } else { CINE.army = -1; yaw += dt * 0.04; return; }
+  }
+  const a = R.alpha != null ? R.alpha : 1, px = u.ox + (u.x - u.ox) * a + 0.5, py = u.oy + (u.y - u.oy) * a + 0.5;
+  R.fly = { x: px, y: py, z: 32 };
+  const hd = UH.get(u.id); if (hd !== undefined) yaw = angTo(yaw, Math.atan2(-Math.cos(hd), -Math.sin(hd)) + 0.5, k * 0.25); // ride behind and a little to the side
 }
 
 // ---------- labels ----------
@@ -996,7 +1261,7 @@ function syncCamera() {
   const dist = viewH / (cam.z * 2 * Math.tan(FOV * Math.PI / 360));
   const zoomT = smooth(Math.log(minZoom() + 0.01), Math.log(22), Math.log(cam.z));
   const tilt = clamp(0.32 + zoomT * 0.55 + tiltAdj, 0.05, 1.22); // angle from straight down
-  uWash.value = 1 - smooth(0, 0.7, zoomT) * 0.85; G3.zoomT = zoomT;
+  uWash.value = 1 - smooth(0, 0.7, zoomT) * 0.85; G3.zoomT = zoomT; uLine.value = 1 - smooth(0.45, 0.95, zoomT) * 0.5;
   const tx = cam.x, tz = cam.y, ty = Math.max(0, hGrid(tx - 0.5, tz - 0.5)) * 0.6;
   camera.position.set(tx + Math.sin(yaw) * Math.sin(tilt) * dist, ty + Math.cos(tilt) * dist, tz + Math.cos(yaw) * Math.sin(tilt) * dist);
   camera.up.set(0, 1, 0); camera.lookAt(tx, ty, tz);
@@ -1047,6 +1312,22 @@ function install() {
   // orbit: middle mouse or Alt+drag turns and tilts the view
   let orb = null, hovT = 0;
   window.addEventListener('mousemove', e => { if (e.target !== R.cv) { hoverCity = -1; return; } const now = performance.now(); if (now - hovT < 60) return; hovT = now; const g = ready3() ? pickGround(e.clientX, e.clientY) : null; hoverCity = g ? cityAtGround(g[0], g[1]) : -1; });
+  let rdrag = null;
+  for (const ev of ['mousedown', 'wheel']) window.addEventListener(ev, e => { if (e.target === R.cv) CINE.userT = performance.now(); }, true);
+  window.addEventListener('keydown', e => { if ('wasd'.includes(e.key) || e.key.startsWith('Arrow')) CINE.userT = performance.now(); }, true);
+  // right-drag turns and tilts the map (a right-click without dragging still opens the menu)
+  window.addEventListener('mousedown', e => { if (e.target === R.cv && e.button === 2) { rdrag = { x: e.clientX, y: e.clientY, yaw, tilt: tiltAdj, on: false }; UI.orbit = false; } }, true);
+  window.addEventListener('mousemove', e => { if (!rdrag) return; const dx = e.clientX - rdrag.x, dy = e.clientY - rdrag.y; if (!rdrag.on && Math.abs(dx) + Math.abs(dy) > 4) { rdrag.on = true; UI.orbit = true; } if (rdrag.on) { yaw = rdrag.yaw - dx * 0.006; tiltAdj = clamp(rdrag.tilt + dy * 0.004, -0.5, 0.45); } }, true);
+  window.addEventListener('mouseup', e => { if (rdrag && e.button === 2) { rdrag = null; setTimeout(() => { UI.orbit = false; }, 0); } }, true);
+  const cp = document.createElement('div'); cp.id = 'compass3d'; cp.title = 'Turn the map: right-drag, or , and . keys. Click the needle to face north again.';
+  cp.innerHTML = '<button data-r="1">⟲</button><b><i></i></b><button data-r="-1">⟳</button>';
+  cp.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:86px;display:flex;align-items:center;gap:6px;z-index:5;background:rgba(14,16,20,.72);border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:3px 6px;user-select:none';
+  document.body.appendChild(cp);
+  const st = document.createElement('style'); st.textContent = '#compass3d button{background:none;border:0;color:#e8e2d4;font-size:16px;cursor:pointer;padding:2px 4px}#compass3d button:hover{color:#ffd88a}#compass3d b{width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.3);position:relative;cursor:pointer;display:block}#compass3d i{position:absolute;left:50%;top:3px;width:0;height:0;margin-left:-4px;border:4px solid transparent;border-bottom:9px solid #e0605a;border-top:0}#compass3d i:after{content:"";position:absolute;left:-4px;top:9px;border:4px solid transparent;border-top:9px solid #ddd;border-bottom:0}body.nopanels #compass3d{display:none}';
+  document.head.appendChild(st);
+  let spin = 0; cp.querySelectorAll('button').forEach(b => { b.onmousedown = () => { spin = +b.dataset.r; CINE.userT = performance.now(); }; }); window.addEventListener('mouseup', () => { spin = 0; });
+  cp.querySelector('b').onclick = () => { yaw = 0; tiltAdj = 0; };
+  G3._spin = dt => { if (spin) yaw += spin * dt * 1.4; const needle = cp.querySelector('b'); needle.style.transform = `rotate(${yaw}rad)`; };
   window.addEventListener('mousedown', e => { if (e.target !== R.cv) return; if (e.button === 1 || (e.button === 0 && e.altKey)) { orb = { x: e.clientX, y: e.clientY, yaw, tilt: tiltAdj }; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   window.addEventListener('mousemove', e => { if (!orb) return; yaw = orb.yaw - (e.clientX - orb.x) * 0.006; tiltAdj = clamp(orb.tilt + (e.clientY - orb.y) * 0.004, -0.5, 0.45); e.stopImmediatePropagation(); }, true);
   window.addEventListener('mouseup', e => { if (orb) { orb = null; e.stopImmediatePropagation(); } }, true);
@@ -1057,7 +1338,7 @@ function setupWorld() {
   Hs = null; Fw = null; _townKey = new Map(); depthTex = null; trees = null; _ovKey = ''; _pix = null; _ownPrev = null;
   R.ovDirty = true; R._ovFull = true; buildTerrain(); _townKey = new Map(G.cities.map(c => [c.y * M.W + c.x, Math.round(townRadius(c) * 4)])); buildWater(); drawTerritory(true); treeDirty = true;
   if (!houses) { buildCityMeshes(); buildUnitMeshes(); buildFieldMeshes(); }
-  if (clouds) { scene.remove(clouds); clouds.geometry.dispose(); } buildClouds();
+  if (clouds) { scene.remove(clouds); clouds.geometry.dispose(); } buildClouds(); grassMask = null; updateGrassMask(); buildGrass();
   G3.world = M; lastCityT = -1e9;
 }
 // automatic quality: if frames come too slowly for a few seconds, draw fewer pixels, then softer shadows
@@ -1085,8 +1366,9 @@ function frame3d(dt) {
   if (now - lastCityT > 900) { const force = lastCityT < 0; lastCityT = now; const rebuilt = T('cities', () => updateCities(force)); T('walls', () => updateNationalWalls()); if (rebuilt || fortKey() !== _fortKey) T('forts', updateForts); if ((rebuilt || ((G.month / 3) | 0) !== _fieldMonth) && (force || now - _fieldT > 2500)) { _fieldMonth = (G.month / 3) | 0; _fieldT = now; T('fields', updateFields); } }
   T('units', updateUnits); T('selection', updateSelection);
   waterMat.uniforms.uTime.value = R.time;
+  cineFrame(dt); if (G3._spin) G3._spin(dt);
   syncCamera();
-  updateClouds(dt, G3.zoomT || 0);
+  updateClouds(dt, G3.zoomT || 0); updateGrass();
   fields.visible = worksM.visible = derricks.visible = (G3.zoomT || 0) > 0.2;
   const sd = tmpV.copy(sun.position).sub(sun.target.position).normalize(); waterMat.uniforms.uSun.value.copy(sd); sky.material.uniforms.uSun.value.copy(sd);
   T('render', () => renderer.render(scene, camera));
@@ -1121,5 +1403,5 @@ G3.enable = function () {
 };
 G3.stats = () => ({ wagons: wagons && wagons.count, folk: folk && folk.count, walls: wallsM && wallsM.count, nwalls: nwallM && nwallM.count, forts: fortBase && fortBase.count, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, houses: houses && houses.count, trees: trees && trees.reduce((s, t) => s + t.count, 0), soldiers: soldiers && soldiers.count });
 G3.prof = () => { const t = {}; const time = (k, f) => { const a = performance.now(); f(); t[k] = +(performance.now() - a).toFixed(1); }; time('overlay', () => drawTerritory(true)); time('overlayBuild', () => { R.ovDirty = true; R._ovFull = true; buildOverlay(Infinity); while (R._ovJob) buildOverlay(Infinity); }); time('cities', () => updateCities(true)); time('citySig', () => citySig()); time('compose', () => { _ovKey = ''; drawTerritory(); }); time('fields', updateFields); time('units', updateUnits); time('trees', buildTrees); time('terrain16x16', () => { buildHeights([40, 40, 56, 56]); fillTerrain(40, 40, 56, 56); }); return t; };
-G3.setView = (y, t) => { yaw = y; tiltAdj = t; };
+G3.setView = (y, t) => { yaw = y; tiltAdj = t; }; G3.getYaw = () => yaw;
 G3.dbg = () => ({ wards: wards && wards.filter(w => w.visible).length, beam: selBeam && selBeam.visible, prog: renderer.info.programs.length });
