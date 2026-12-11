@@ -723,7 +723,7 @@ const WORLD_TYPES = {
 const CLIMATE_STEPS = { land: [-0.12, -0.06, 0, 0.06, 0.12], temp: [-0.2, -0.1, 0, 0.08, 0.16], rain: [-0.2, -0.1, 0, 0.1, 0.2], relief: [0.45, 0.75, 1, 1.35, 1.75] };
 const SIZES = { tiny: [104, 66], small: [150, 96], medium: [210, 134], large: [290, 184] };
 // minimum distance between cities: smaller worlds get fewer, larger provinces so there is less to follow
-const CITY_GAP = { tiny: 7.5, small: 6.6, medium: 5.6, large: 5.4 };
+const CITY_GAP = { tiny: 7.5, small: 7.5, medium: 8, large: 7.8 }; // fewer, bigger cities (2026-12-12: was 7.5, 6.6, 5.6, 5.4)
 function cityGap() { return (G && G.opts && CITY_GAP[G.opts.size]) || 5.4; }
 let M = null;
 const DX8 = [1, -1, 0, 0, 1, 1, -1, -1], DY8 = [0, 0, 1, -1, 1, -1, 1, -1];

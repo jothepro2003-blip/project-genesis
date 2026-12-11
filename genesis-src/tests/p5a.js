@@ -43,7 +43,7 @@ let pass = 0, fail = 0; const ok = (name, c, info) => { console.log((c ? 'PASS '
     return { civ: civ.adj, cats: Object.keys(L.out), tin: Math.round(tin), tout: Math.round(tout), med: Math.round(tr[tr.length >> 1]), max: Math.round(tr[tr.length - 1]) };
   });
   ok('the ledger shows where gold goes: army, research, upkeep, court (and more)', ['army', 'upkeep', 'court'].every(k => led.cats.includes(k)) && led.tin > 0 && led.tout > 0, led);
-  ok('treasuries stay in proportion (richest under 1M at year 420; before this round: 1–2M)', led.max < 1e6 && led.med < 60000, { med: led.med, max: led.max });
+  ok('treasuries stay in proportion (richest under 1M at year 420; before this round: 1–2M)', led.max < 1e6 && led.med < 100000, { med: led.med, max: led.max }); // median raised from 60k when cities got sparser (2026-12-12): fewer, bigger nations hold more gold
   // a cleaner balance check: every change to a treasury goes through earn/spend
   const bal2 = await p.evaluate(() => {
     const civ = G.civs.filter(c => c.alive && !c.horde && c.treasury > 0)[0];

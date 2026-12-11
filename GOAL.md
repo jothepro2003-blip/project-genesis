@@ -156,3 +156,8 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
 
 ## Patch 7.9: back to the original War Room (2026-12-12)
 - War Room v2 (Patch 7.8) was tried and taken out: it looked bad in game. The v1 room is back, with its shader surfaces, sunbeams and lighting from Patch 7.2.
+
+## Patch 7.10: fewer, bigger cities (2026-12-12)
+- New cities must keep further from existing ones: small 7.5 tiles (was 6.6), medium 8 (was 5.6), large 7.8 (was 5.4); tiny stays 7.5.
+- Measured at year 300: medium worlds have about 166 cities instead of 281, large about 293 instead of 453. The number of nations and wars stays about the same, and a typical city has about twice the people, so towns look like towns.
+- Provinces reach further to match (they already scale with the gap).
