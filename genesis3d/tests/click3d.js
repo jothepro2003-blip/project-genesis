@@ -5,7 +5,7 @@ const ok = (n, c, d) => console.log((c ? 'PASS | ' : 'FAIL | ') + n + ' | ' + JS
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
-  await p.goto('file://' + path.resolve(__dirname, '../../Genesis3D.html')); await p.waitForTimeout(1500);
+  await p.goto(process.env.URL || ('file://' + path.resolve(__dirname, '../../Genesis3D.html'))); await p.waitForTimeout(process.env.URL ? 4000 : 1500);
   await p.evaluate(() => { closeModal(); newGame({ seed: 4242, size: 'medium', type: 'continents', civs: 8, sandbox: true, goal: 'none' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; for (let k = 0; k < 12 * 120; k++) simTick(); });
   await p.waitForTimeout(2000);
   const c = await p.evaluate(() => { const c = G.cities.slice().sort((a, b) => b.pop - a.pop)[0]; R.cam.x = c.x + 0.5; R.cam.y = c.y + 0.5; R.cam.z = 24; return { id: c.id, x: c.x, y: c.y }; });

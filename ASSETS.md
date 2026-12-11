@@ -2,6 +2,29 @@
 
 This is the list of models the game could use, plus the file format they need. Everything on the map is currently built out of simple shapes in code. Real models can replace any of these one at a time, so nothing needs to arrive all at once.
 
+## Status (2026-12-11)
+
+The first 60 models arrived in `assets/` and follow the format below exactly (white `team` materials, `spin` parts, flat colours, light). In the game now:
+- **Ships:** all 12, including the new tanker (it carries some of the trade in the oil age).
+- **Armies:** all ten models, one look per military age, with cannon and tanks among the men in later ages, and the banner at the head of each army. Low graphics keeps the simple figures.
+- **Not yet used:** aircraft, carts, walker, truck, houses, landmarks, resources, towers, walls, trees and rocks. These come next.
+
+## Next request: the War Room (an environment)
+
+The war room is an optional view in which the whole world sits as a model on a great table in a hall. The current room is a placeholder. Prompt for the designer:
+
+> Please design a **war room hall** for a god game: the world map sits as a model on a large table in the middle of the room, and the camera looks down at the table from above at an angle (so the floor, the lower walls and the table matter most; the ceiling is rarely seen).
+>
+> **Feel:** a grand, *bright* hall, not a dungeon. Think a sunlit cathedral or royal map room: tall arched windows with daylight streaming in, pale stone, warm wood, brass, banners. Detailed and rich, like the hall in a high-end 3D chess game.
+>
+> **Pieces (separate `.glb` files, same format as before; may use textures up to 1024 px here):**
+> - `room_table.glb`: the table. Its top has a **rectangular opening, 1 × 0.66 units** (the map is fitted into it; the game stretches the table a little to match each world's shape), with a raised carved frame round the opening. Table about 1.6 × 1.25 units overall, standing on the floor. Pivot at the centre of the opening, at the height of the frame's top edge.
+> - `room_hall.glb`: floor, walls, pillars, arched windows (window glass as a material named `window` so the game can make it glow), doors. Roughly 6 × 6 units of floor around the table, walls about 3 units tall. Pivot at floor level under the table's centre.
+> - `room_props.glb` (optional): candles (flames as a material named `flame`), chairs, map rolls, chests, weapon racks, a globe, an inkwell and quill, banner poles (cloth on a material named `team`, one per nation; up to 8).
+>
+> **Limits:** about 30,000 triangles for the whole room; it is only drawn once, so it can be much richer than the units.
+> **Lighting:** the game adds daylight and candle light; please don't bake dark shadows into textures.
+
 ## Format (please read first)
 
 - **File type:** `.glb` (binary glTF), one model per file. Blender exports it for free (File → Export → glTF 2.0, format "glTF Binary"). Most AI 3D generators can also export `.glb`.

@@ -113,3 +113,5 @@ Feedback: hard to see where nations are, especially your own; no way to see how 
 - War room: clouds stay, kept inside the frame like a spell over the table; the hall is lit by tall windows and daylight instead of near darkness.
 - Islands and coasts with turquoise shallows lie all round the playable world, out of reach (hidden in the war room).
 - Graphics: Ultra setting for strong graphics cards (picture drawn at 1.5x or more, 4096 shadow map, thicker grass reaching further), never lowered automatically.
+- The designer's first 60 models arrived (moved to `assets/`). Ships (all 12, including a new oil tanker that carries some of the oil-age trade) and armies (one look per military age, cannon and tanks among the men later, a banner at the head) now use them. They load from `assets/` on the website; if a file can't load (for example the HTML opened from disk), the code-built model stays. Low graphics keeps the simple soldier figures. Aircraft, carts, buildings, towers, walls, resources and nature models are next.
+- ASSETS.md: status of the models, and a prompt for the designer to build a proper War Room hall.

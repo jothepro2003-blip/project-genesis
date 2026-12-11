@@ -3,6 +3,7 @@
 // Three.js (WebGL) instead of the 2D canvas, and takes over the game's screen<->world conversions so that
 // clicks, powers and brushes land on the 3D ground.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 const G3 = { on: false };
 window.G3 = G3;
@@ -1065,6 +1066,7 @@ const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
 const at = (g, x, y, z, ry = 0, rz = 0, rx = 0) => { if (rx) g.rotateX(rx); if (rz) g.rotateZ(rz); if (ry) g.rotateY(ry); g.translate(x, y, z); return g; };
 const WOOD = [0.3, 0.19, 0.11], DECK = [0.52, 0.38, 0.24], DARKW = [0.18, 0.12, 0.07], STEEL = [0.32, 0.34, 0.37], STEEL2 = [0.22, 0.23, 0.25], WHITE = [0.85, 0.84, 0.8], BLACK = [0.06, 0.06, 0.07], RED = [0.45, 0.08, 0.06];
 function shipModel(kind) { // returns [bodyParts, accentParts]
+  if (kind === 'tanker') kind = 'freighter'; // the code-built stand-in for the designer's tanker
   const B = [], A = [];
   const mast = (x, h, r = 0.012) => B.push([at(cyl(r * 0.7, r, h), x, h / 2, 0), DARKW]);
   const flag = (x, y, s = 1) => A.push([at(box(0.001, 0.035 * s, 0.06 * s), x, y, -0.03 * s), [1, 1, 1]]);
@@ -1160,7 +1162,7 @@ function shipTex(mat, mode) { // mode 0 = wooden body, 1 = steel body, 2 = sails
   mat.customProgramCacheKey = () => 'ship' + mode;
   return mat;
 }
-const SHIP_KINDS = ['galley', 'trireme', 'cog', 'galleon', 'ironclad', 'steamer', 'destroyer', 'battleship', 'carrier', 'submarine', 'freighter'];
+const SHIP_KINDS = ['galley', 'trireme', 'cog', 'galleon', 'ironclad', 'steamer', 'destroyer', 'battleship', 'carrier', 'submarine', 'freighter', 'tanker'];
 let ships = null;
 function buildShips() {
   ships = {};
@@ -1170,8 +1172,50 @@ function buildShips() {
     const body = new THREE.InstancedMesh(joinGeos(b), shipTex(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: wooden ? 0 : 0.25 }), wooden ? 0 : 1), 800);
     const acc = new THREE.InstancedMesh(joinGeos(a), shipTex(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 2), 800);
     for (const m of [body, acc]) { m.count = 0; m.castShadow = true; m.frustumCulled = false; scene.add(m); }
-    ships[k] = { body, acc, n: 0 };
+    body.geometry.computeBoundingBox(); const bb = body.geometry.boundingBox;
+    ships[k] = { body, acc, n: 0, len: bb.max.x - bb.min.x };
   }
+  loadShipModels();
+}
+
+// ---------- the designer's models ----------
+// Models come from the assets/ folder as .glb files: Y up, facing +Z, pivot on the ground (the waterline for
+// ships), flat colours by material, any part in the nation's colour on a material named "team". Each is baked
+// into two geometries (its own colours, and the team parts in white for the nation's tint) so thousands can be
+// drawn at once. If a file can't be loaded (offline, or opened from disk), the code-built model stays.
+const ASSET_BASE = 'assets/';
+const _gltf = new GLTFLoader();
+G3.assets = { ok: [], failed: [] };
+function loadAsset(name, cb) {
+  if (location.protocol === 'file:') { G3.assets.failed.push(name); return; } // browsers refuse to load files from disk: keep the built models
+  _gltf.load(ASSET_BASE + name + '.glb', g => { try { cb(bakeModel(g)); G3.assets.ok.push(name); } catch (e) { G3.assets.failed.push(name); console.warn('model', name, e); } }, undefined, () => G3.assets.failed.push(name));
+}
+function bakeModel(g) {
+  g.scene.updateMatrixWorld(true); const body = [], team = [], spin = [];
+  g.scene.traverse(o => {
+    if (!o.isMesh) return; const m = Array.isArray(o.material) ? o.material[0] : o.material;
+    const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld);
+    for (const a of Object.keys(geo.attributes)) if (a !== 'position' && a !== 'normal') geo.deleteAttribute(a);
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    let sp = false; for (let p = o; p; p = p.parent) if (/spin/i.test(p.name || '')) sp = true;
+    const isTeam = /^team/i.test(m && m.name || '');
+    const col = isTeam ? [1, 1, 1] : m && m.color ? [m.color.r, m.color.g, m.color.b] : [0.6, 0.6, 0.6];
+    (isTeam ? team : body).push([geo, col]); if (sp) spin.push(geo);
+  });
+  return { body, team, spin };
+}
+function fitParts(parts, rotY, scale) { for (const [g] of parts) { g.rotateY(rotY); g.scale(scale, scale, scale); } }
+function loadShipModels() {
+  for (const k of SHIP_KINDS) loadAsset('ship_' + k, M_ => {
+    const S = ships && ships[k]; if (!S) return;
+    const all = [...M_.body, ...M_.team]; if (!all.length) return;
+    const bb = new THREE.Box3(); for (const [g] of all) { g.computeBoundingBox(); bb.union(g.boundingBox); }
+    const len = bb.max.z - bb.min.z; fitParts(all, Math.PI / 2, S.len / len); // facing +Z -> facing +X like the built ships
+    S.body.geometry.dispose(); S.body.geometry = joinGeos(M_.body);
+    S.acc.geometry.dispose(); S.acc.geometry = M_.team.length ? joinGeos(M_.team) : new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
+    if (!M_.team.length) { S.acc.geometry.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(9).fill(0), 3)); S.acc.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Array(9).fill(1), 3)); }
+    S.glb = true;
+  });
 }
 const _shipE = new THREE.Euler();
 function placeShip(kind, x, z, s, dir, bob, roll, col) {
@@ -1213,7 +1257,29 @@ function buildUnitMeshes() {
   loads = new THREE.InstancedMesh(load, glowMatSoft(), 3000);
   folk = new THREE.InstancedMesh(body, std(0.8), 8000);
   for (const m of [soldiers, banners, hulls, sails, wagons, covers, loads, folk]) { m.castShadow = true; m.count = 0; m.frustumCulled = false; scene.add(m); }
-  buildShips();
+  buildShips(); loadArmyModels();
+}
+// The designer's soldiers, one look per military age (tanks and cannon among the men in later ages). Until a
+// model has loaded, and in Low graphics, the plain figures are used.
+const ARMY_MODELS = { army_tribal: 0.26, army_bronze: 0.27, army_legion: 0.25, army_knight: 0.32, army_musket: 0.26, army_cannon: 0.26, army_rifle: 0.25, army_tank_early: 0.29, army_tank: 0.31, army_banner: 0.42 };
+const ARMY_SIZE_BY = { army_knight: 'z', army_cannon: 'z', army_tank_early: 'z', army_tank: 'z' }; // sized by length, the rest by height
+const armySets = {};
+function loadArmyModels() {
+  for (const name of Object.keys(ARMY_MODELS)) loadAsset(name, M_ => {
+    const all = [...M_.body, ...M_.team]; if (!all.length) return;
+    const bb = new THREE.Box3(); for (const [g] of all) { g.computeBoundingBox(); bb.union(g.boundingBox); }
+    const size = ARMY_SIZE_BY[name] ? bb.max.z - bb.min.z : bb.max.y - bb.min.y; fitParts(all, Math.PI / 2, ARMY_MODELS[name] / size);
+    const cap = name === 'army_banner' ? 600 : name.includes('tank') || name === 'army_cannon' ? 1500 : 4000;
+    const body = new THREE.InstancedMesh(joinGeos(M_.body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }), cap);
+    const team = M_.team.length ? new THREE.InstancedMesh(joinGeos(M_.team), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), cap) : null;
+    for (const m of [body, team]) if (m) { m.count = 0; m.castShadow = true; m.frustumCulled = false; scene.add(m); }
+    armySets[name] = { body, team, n: 0, cap };
+  });
+}
+function armyFigure(age, k, figs) { // which model the k-th figure of an army of this age uses
+  if (age <= 0) return 'army_tribal'; if (age === 1) return 'army_bronze'; if (age === 2) return 'army_legion'; if (age === 3) return k % 3 === 2 ? 'army_legion' : 'army_knight';
+  if (age === 4) return k % 6 === 5 ? 'army_cannon' : 'army_musket'; if (age === 5) return k % 8 === 7 ? 'army_cannon' : 'army_rifle';
+  return k % 3 === 0 ? (age === 6 ? 'army_tank_early' : 'army_tank') : 'army_rifle';
 }
 function glowMatSoft() { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }); m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.4;'); }; return m; }
 const UH = new Map(); // unit id -> smoothed heading
@@ -1223,6 +1289,7 @@ function updateUnits() {
   const set = (m, n, x, y, z, s, rot, c) => { tmpM.compose(tmpV.set(x, y, z), tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot), tmpS.set(s, s, s)); m.setMatrixAt(n, tmpM); m.setColorAt(n, tmpC.setRGB(c[0], c[1], c[2])); };
   const sp = typeof smoothPos === 'function';
   for (const k in ships) ships[k].n = 0;
+  for (const k in armySets) armySets[k].n = 0;
   for (const u of G.units) {
     if (u.dead) continue; const civ = G.civs[u.civ]; if (!civ) continue;
     const tx = (u.ox + (u.x - u.ox) * a) + 0.5, ty = (u.oy + (u.y - u.oy) * a) + 0.5;
@@ -1237,18 +1304,23 @@ function updateUnits() {
       if (sea) { const kind = typeof shipClass === 'function' ? shipClass(civ, true, u.id) : 'galley'; const sail = kind === 'galley' || kind === 'trireme' || kind === 'cog' || kind === 'galleon'; placeShip(kind, px, py, 1.15, dir, bob, Math.sin(R.time * 1.3 + u.id) * 0.06, sail ? [0.9, 0.87, 0.8].map((v, i) => v * 0.55 + col[i] * 0.45) : col); continue; }
       const figs = clamp(Math.round(Math.log10(Math.max(30, u.soldiers)) * 4 - 4), 2, 24), gy = hAt(px, py);
       const cols = Math.ceil(Math.sqrt(figs)), cosr = Math.cos(dir), sinr = Math.sin(dir);
+      const age = typeof milAge === 'function' ? milAge(civ) : 0, useM = _qLevel < 4;
       for (let k = 0; k < figs && ns < 6000; k++) {
         const fx = (k % cols - (cols - 1) / 2) * 0.13, fy = (Math.floor(k / cols) - (cols - 1) / 2) * 0.13;
         const wx = px + fy * cosr - fx * sinr, wy = py + fy * sinr + fx * cosr;
         const step = Math.abs(Math.sin(R.time * 9 + k)) * 0.015 * (u.state === 'move' ? 1 : 0);
-        set(soldiers, ns++, wx, hAt(wx, wy) + step, wy, 1, rot, k % 5 === 0 ? [0.25, 0.22, 0.2] : col);
+        const A = useM && armySets[armyFigure(age, k, figs)];
+        if (A && A.n < A.cap) { set(A.body, A.n, wx, hAt(wx, wy) + step, wy, 1, rot, [1, 1, 1]); if (A.team) set(A.team, A.n, wx, hAt(wx, wy) + step, wy, 1, rot, col); A.n++; }
+        else set(soldiers, ns++, wx, hAt(wx, wy) + step, wy, 1, rot, k % 5 === 0 ? [0.25, 0.22, 0.2] : col);
       }
-      if (nb < 600) set(banners, nb++, px - Math.cos(dir) * 0.25, gy, py - Math.sin(dir) * 0.25, 1.2, rot, col);
+      const BA = useM && armySets.army_banner, bx = px - Math.cos(dir) * 0.25, bz = py - Math.sin(dir) * 0.25;
+      if (BA && BA.n < BA.cap) { set(BA.body, BA.n, bx, gy, bz, 1, rot, [1, 1, 1]); if (BA.team) set(BA.team, BA.n, bx, gy, bz, 1, rot, col); BA.n++; }
+      else if (nb < 600) set(banners, nb++, bx, gy, bz, 1.2, rot, col);
       continue;
     }
     // civilians
     if (!showFolk) continue;
-    if (sea) { const kind = typeof shipClass === 'function' ? shipClass(civ, false, u.id) : 'cog'; placeShip(kind, px, py, 0.7 * big, dir, bob, Math.sin(R.time * 1.5 + u.id) * 0.07, u.type === 'caravan' ? col.map(v => v * 0.55 + 0.4) : [0.93, 0.9, 0.84]); continue; }
+    if (sea) { let kind = typeof shipClass === 'function' ? shipClass(civ, false, u.id) : 'cog'; if (kind === 'freighter' && u.id % 3 === 0) kind = 'tanker'; placeShip(kind, px, py, 0.7 * big, dir, bob, Math.sin(R.time * 1.5 + u.id) * 0.07, u.type === 'caravan' ? col.map(v => v * 0.55 + 0.4) : [0.93, 0.9, 0.84]); continue; }
     const gy = hAt(px, py), cosr = Math.cos(dir), sinr = Math.sin(dir), roll = Math.abs(Math.sin(R.time * 7 + u.id)) * 0.006;
     if (u.type === 'caravan' || u.type === 'settler') {
       if (nw >= 3000) continue; const s = 1.15 * big;
@@ -1262,6 +1334,9 @@ function updateUnits() {
       for (let k = 0; k < n && nfk < 8000; k++) { const bx = -(k >> 1) * 0.09, by = (k & 1 ? 1 : -1) * 0.05; const wx = px + (bx * cosr - by * sinr) * big, wy = py + (bx * sinr + by * cosr) * big; set(folk, nfk++, wx, hAt(wx, wy) + Math.abs(Math.sin(R.time * 8 + k * 1.7 + u.id)) * 0.01, wy, 0.7 * big, rot, hard ? [0.62, 0.42, 0.34] : [0.66, 0.62, 0.55]); }
     }
   }
+  if (G3._armyShow) { const [sx, sz] = G3._armyShow; const set2 = (m, n, x, z, c) => { tmpM.compose(tmpV.set(x, hAt(x, z), z), tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, -0.5), tmpS.set(1, 1, 1)); m.setMatrixAt(n, tmpM); m.setColorAt(n, tmpC.setRGB(c[0], c[1], c[2])); };
+    for (let age = 0; age < 8; age++) for (let k = 0; k < 9; k++) { const A = armySets[armyFigure(age, k, 9)]; if (!A) continue; const x = sx + (age % 4) * 0.75 + (k % 3) * 0.16, z = sz + Math.floor(age / 4) * 0.8 + Math.floor(k / 3) * 0.16; set2(A.body, A.n, x, z, [1, 1, 1]); if (A.team) set2(A.team, A.n, x, z, [0.2, 0.35, 0.85]); A.n++; } }
+  for (const k in armySets) { const A = armySets[k]; for (const m of [A.body, A.team]) if (m) { m.count = A.n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } }
   soldiers.count = ns; banners.count = nb; hulls.count = sails.count = nh; wagons.count = covers.count = loads.count = nw; folk.count = nfk;
   for (const m of [soldiers, banners, hulls, sails, wagons, covers, loads, folk]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   if (G3._showcase) { const [sx, sz] = G3._showcase; SHIP_KINDS.forEach((k, i) => placeShip(k, sx + (i % 4) * 1.1, sz + Math.floor(i / 4) * 0.7, 1.15, 0.5, Math.sin(R.time * 2 + i) * 0.02, 0.03, [0.75, 0.2, 0.15])); }
