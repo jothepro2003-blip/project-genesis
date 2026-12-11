@@ -11,5 +11,6 @@ html = html.replace('/*STYLE*/', open(S + 'style.css').read() + '\n' + open('src
 r3d = open('out/r3d.js').read()
 html = html.replace('</body>', '<script>' + r3d.replace('</script', '<\\/script') + '</script>\n</body>')
 open('../Genesis3D.html', 'w').write(html)
+open('../index.html', 'w').write(html)  # the website's front page is the 3D game
 print('built', len(html), 'bytes')
 PY
