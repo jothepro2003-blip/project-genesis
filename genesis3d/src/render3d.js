@@ -87,16 +87,17 @@ function hAt(x, y) { const b = hGrid(x - 0.5, y - 0.5); return b + detail(x, y, 
 G3.hAt = hAt;
 
 // ---------- terrain ----------
-const ROCK = [0.32, 0.29, 0.26], SNOW = [0.92, 0.94, 0.98], SAND = [0.62, 0.55, 0.40], SEABED = [0.30, 0.36, 0.30], RIVER = [0.16, 0.36, 0.52];
+const ROCK = [0.26, 0.235, 0.21], SNOW = [0.86, 0.88, 0.92], SAND = [0.52, 0.46, 0.33], SEABED = [0.24, 0.29, 0.24], RIVER = [0.16, 0.36, 0.52];
 // The 3D ground has its own palette per land type, richer than the flat map's (whose colours carry 2D shading);
 // a quarter of the game's own tile colour is kept so scorched, blighted or changed ground still shows.
 const hexL = h => [lin(h >> 16), lin((h >> 8) & 255), lin(h & 255)];
 const PAL = [];
 function buildPalette() {
-  const P = {}; P[B.DEEP] = P[B.OCEAN] = 0x3c4a3a; P[B.SHALLOW] = 0xc9b47e; P[B.LAKE] = 0x6b7a4a; P[B.BEACH] = 0xecd89c;
-  P[B.GRASS] = 0x58a832; P[B.PLAINS] = 0x9dbb3e; P[B.FOREST] = 0x3c7f27; P[B.JUNGLE] = 0x2a8a2c; P[B.DESERT] = 0xe6c06e;
-  P[B.SAVANNA] = 0xc9b14c; P[B.TUNDRA] = 0x8fa27a; P[B.SNOW] = 0xf0f4fa; P[B.HILLS] = 0x7f9a46; P[B.MOUNTAIN] = 0x8c8174;
-  P[B.SWAMP] = 0x4f6e34; P[B.TAIGA] = 0x4a7a46; P[B.WASTE] = 0x7d6f5c;
+  // earthy, lived-in colours: olive meadows, dark woods, ochre steppe, umber rock
+  const P = {}; P[B.DEEP] = P[B.OCEAN] = 0x34402f; P[B.SHALLOW] = 0xa8976a; P[B.LAKE] = 0x5a6640; P[B.BEACH] = 0xc9b487;
+  P[B.GRASS] = 0x5e7f33; P[B.PLAINS] = 0x8a9446; P[B.FOREST] = 0x34572a; P[B.JUNGLE] = 0x2c6128; P[B.DESERT] = 0xc49e60;
+  P[B.SAVANNA] = 0xa48f4a; P[B.TUNDRA] = 0x7a8268; P[B.SNOW] = 0xe2e6ec; P[B.HILLS] = 0x6c7a3c; P[B.MOUNTAIN] = 0x6c6358;
+  P[B.SWAMP] = 0x40522c; P[B.TAIGA] = 0x3d5a3a; P[B.WASTE] = 0x675a4b;
   for (let k = 0; k < 32; k++) PAL[k] = hexL(P[k] != null ? P[k] : 0x7a9a50);
 }
 function tileBase(i) {
@@ -138,13 +139,32 @@ function buildTerrain() {
   terrMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, map: terrTex });
   terrMat.onBeforeCompile = sh => {
     sh.uniforms.uWash = uWash;
-    sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = 'varying vec3 vWP; uniform float uWash;\nfloat th21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\nfloat tn2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(th21(i),th21(i+vec2(1,0)),f.x), mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x), f.y); }\n' + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `#include <color_fragment>
-      float dn = tn2(vWP.xz*9.0)*0.45 + tn2(vWP.xz*23.0)*0.35 + tn2(vWP.xz*61.0)*0.2;
-      diffuseColor.rgb *= 0.86 + dn*0.28;
+    sh.vertexShader = 'varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = 'varying vec3 vWP; varying vec3 vWN; uniform float uWash;\nfloat th21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\nfloat tn2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(th21(i),th21(i+vec2(1,0)),f.x), mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x), f.y); }\n' + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `#include <color_fragment>
+      // ground texture: patches of dry and lush land, fine grain, and layered rock on steep faces
+      vec2 gp = vWP.xz; float landK = smoothstep(0.02, 0.2, vWP.y), slopeK = smoothstep(0.12, 0.45, 1.0 - vWN.y);
+      float macro = tn2(gp*0.31 + 7.0)*0.55 + tn2(gp*0.83)*0.3 + tn2(gp*2.1)*0.15;
+      float dry = smoothstep(0.5, 0.78, macro), lush = 1.0 - smoothstep(0.22, 0.5, macro);
+      vec3 gc = diffuseColor.rgb;
+      gc = mix(gc, gc*vec3(1.16, 1.02, 0.74), dry*0.42*landK*(1.0 - slopeK));
+      gc = mix(gc, gc*vec3(0.74, 0.88, 0.78), lush*0.38*landK);
+      float dn = tn2(gp*9.0)*0.4 + tn2(gp*23.0)*0.32 + tn2(gp*61.0)*0.18 + tn2(gp*150.0)*0.1;
+      gc *= 0.8 + dn*0.4;
+      float strata = 0.5 + 0.5*sin(vWP.y*16.0 + tn2(gp*1.7)*5.0 + tn2(gp*6.0)*1.5);
+      gc *= mix(1.0, 0.78 + strata*0.3, slopeK*landK);
+      diffuseColor.rgb = gc;
       vec4 tcol = texture2D(map, vMapUv);
       float ta = tcol.a > 0.9 ? tcol.a : tcol.a * uWash;
-      diffuseColor.rgb = mix(diffuseColor.rgb, tcol.rgb, ta);`);
+      diffuseColor.rgb = mix(diffuseColor.rgb, tcol.rgb, ta);`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      {
+        // small bumps catch the light, so the ground reads as soil, grass and stone rather than plastic
+        vec2 q = vWP.xz; float e = 0.04;
+        #define BH(v) (tn2((v)*2.3)*0.45 + tn2((v)*6.5)*0.33 + tn2((v)*17.0)*0.22)
+        float gx = (BH(q + vec2(e, 0.0)) - BH(q - vec2(e, 0.0))) / (2.0*e), gz = (BH(q + vec2(0.0, e)) - BH(q - vec2(0.0, e))) / (2.0*e);
+        float rk = smoothstep(0.12, 0.45, 1.0 - vWN.y), fadeB = 1.0 - smoothstep(60.0, 220.0, length(cameraPosition - vWP));
+        float bs = mix(0.07, 0.16, rk) * smoothstep(0.02, 0.2, vWP.y) * fadeB;
+        normal = normalize(normal - (viewMatrix * vec4(gx*bs, 0.0, gz*bs, 0.0)).xyz);
+      }`);
   };
   terrain = new THREE.Mesh(terrGeo, terrMat); terrain.receiveShadow = true; terrain.castShadow = true;
   scene.add(terrain);
@@ -176,7 +196,7 @@ function fillTerrain(x0, y0, x1, y1) {
       const beach = 1 - smooth(0.1, 0.32, h); r += (SAND[0] - r) * beach * 0.6; g += (SAND[1] - g) * beach * 0.6; b += (SAND[2] - b) * beach * 0.6;
       const up = smooth(0.25, 0.6, h / HMAX) * 0.25; r += (r * 1.1 + 0.02 - r) * up; b *= 1 - up * 0.3; // higher ground a little drier and warmer
       const m = 0.84 + n * 0.32; r *= m; g *= m; b *= m;
-    } else { const d = smooth(0, 2.5, -h); r = SAND[0] + (SEABED[0] - SAND[0]) * d; g = SAND[1] + (SEABED[1] - SAND[1]) * d; b = SAND[2] + (SEABED[2] - SAND[2]) * d; }
+    } else { const d = Math.max(0.35, smooth(0, 2.5, -h)); r = SAND[0] + (SEABED[0] - SAND[0]) * d; g = SAND[1] + (SEABED[1] - SAND[1]) * d; b = SAND[2] + (SEABED[2] - SAND[2]) * d; }
     col[v * 3] = r; col[v * 3 + 1] = g; col[v * 3 + 2] = b;
   }
   terrGeo.attributes.color.needsUpdate = true;
@@ -373,7 +393,7 @@ function buildWater() {
     transparent: true, fog: true, depthWrite: false,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uTime: { value: 0 }, uDepth: { value: depthTex }, uSize: { value: new THREE.Vector2(Wt, Ht) }, uSun: { value: new THREE.Vector3(0.5, 0.7, 0.3) },
-      uSkyTop: { value: new THREE.Color(0x3f78c4) }, uSkyHor: { value: new THREE.Color(0xcfe3f1) },
+      uSkyTop: { value: new THREE.Color(0x4f6d8c) }, uSkyHor: { value: new THREE.Color(0xb4c0c8) },
     }]),
     vertexShader: `varying vec3 vW;
       #include <fog_pars_vertex>
@@ -416,27 +436,27 @@ function buildWater() {
         vec3 V = normalize(cameraPosition - vW);
         float fres = 0.03 + 0.97*pow(1.0 - max(dot(n,V),0.0), 5.0);
         // the colour of the water itself: turquoise over sand, teal, then deep blue
-        vec3 shallow = vec3(0.16,0.62,0.58), mid = vec3(0.03,0.34,0.48), deep = vec3(0.012,0.09,0.22);
+        vec3 shallow = vec3(0.11,0.38,0.37), mid = vec3(0.025,0.2,0.29), deep = vec3(0.008,0.05,0.12);
         vec3 body = mix(shallow, mid, smoothstep(0.0, 0.25, depth)); body = mix(body, deep, smoothstep(0.2, 0.75, depth));
         body *= 0.9 + 0.2*n2(vW.xz*0.07 + uTime*0.01);
         // light dancing on the sand in the shallows
         float ca = n2(vW.xz*2.6 + vec2(uTime*0.35, -uTime*0.2)) + n2(vW.xz*3.3 - vec2(uTime*0.25, uTime*0.3));
-        float caus = pow(1.0 - abs(ca - 1.0), 6.0) * (1.0 - smoothstep(0.0, 0.22, depth)) * 0.55;
+        float caus = pow(1.0 - abs(ca - 1.0), 6.0) * (1.0 - smoothstep(0.0, 0.22, depth)) * 0.28;
         body += vec3(0.75,0.95,0.9)*caus;
         vec3 r = reflect(-V, n);
-        vec3 col = mix(body, skyCol(r), fres*0.85);
+        vec3 col = mix(body, skyCol(r)*0.8, fres*0.5);
         vec3 L = normalize(uSun); float sd = max(dot(r, L), 0.0);
         col += vec3(1.0,0.95,0.82) * (pow(sd, 350.0)*5.0 + pow(sd, 40.0)*0.25);
         // surf: bands of foam rolling in towards the shore, and a white edge on the sand
         float shore = 1.0 - smoothstep(0.0, 0.11, depth);
         float bands = 0.5 + 0.5*sin(depth*95.0 - uTime*2.2 + n2(vW.xz*1.5)*4.0);
-        float foam = shore * smoothstep(0.62, 0.95, bands*0.75 + n2(vW.xz*6.0 + uTime*0.8)*0.45);
+        float foam = shore * smoothstep(0.62, 0.95, bands*0.75 + n2(vW.xz*6.0 + uTime*0.8)*0.45) * (1.0 - smoothstep(0.02, 0.09, depth)*0.6);
         foam = max(foam, (1.0 - smoothstep(0.0, 0.03, depth)) * (0.6 + 0.4*n2(vW.xz*9.0 - uTime)));
         // white caps on the open sea, close up
         float cap = smoothstep(0.82, 1.0, n2(vW.xz*1.2 + uTime*0.15)) * smoothstep(0.4, 0.9, depth) * smoothstep(0.35, 0.6, length(sl)) * (1.0 - smoothstep(20.0, 60.0, camD));
         foam = max(foam*inside, cap*0.6);
-        col = mix(col, vec3(0.94,0.97,1.0), foam);
-        float a = mix(0.72, 0.97, smoothstep(0.0, 0.25, depth));
+        col = mix(col, vec3(0.82,0.86,0.86), foam*0.85);
+        float a = mix(0.8, 0.97, smoothstep(0.0, 0.25, depth));
         gl_FragColor = vec4(col, max(mix(a, 1.0, smoothstep(0.0, 4.0, dout)), foam));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -451,7 +471,7 @@ function buildSky() {
   const geo = new THREE.SphereGeometry(1, 32, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { uTop: { value: new THREE.Color(0x3f78c4) }, uHor: { value: new THREE.Color(0xcfe3f1) }, uSun: { value: new THREE.Vector3(0.5, 0.7, 0.3) } },
+    uniforms: { uTop: { value: new THREE.Color(0x4f6d8c) }, uHor: { value: new THREE.Color(0xb4c0c8) }, uSun: { value: new THREE.Vector3(0.5, 0.7, 0.3) } },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }',
     fragmentShader: `uniform vec3 uTop; uniform vec3 uHor; uniform vec3 uSun; varying vec3 vD;
       void main(){ float h = clamp(vD.y,0.0,1.0); vec3 c = mix(uHor, uTop, pow(h,0.55)); float s = max(dot(normalize(vD), normalize(uSun)),0.0);
@@ -501,8 +521,8 @@ function buildTrees() {
     m.count = list.length; m.castShadow = true; m.receiveShadow = true; scene.add(m); return m;
   };
   trees = [
-    mk(makeTreeGeo(), con, (b, k) => { const v = 0.8 + hash2(k, 3) * 0.3; return b === B.TAIGA ? [0.06 * v, 0.2 * v, 0.12 * v] : [0.08 * v, 0.25 * v, 0.1 * v]; }),
-    mk(makeLeafyGeo(), leaf, (b, k) => { const v = 0.8 + hash2(k, 4) * 0.35; return b === B.JUNGLE ? [0.05 * v, 0.3 * v, 0.07 * v] : b === B.SWAMP ? [0.16 * v, 0.24 * v, 0.1 * v] : [0.12 * v, 0.32 * v, 0.08 * v]; }),
+    mk(makeTreeGeo(), con, (b, k) => { const v = 0.8 + hash2(k, 3) * 0.3; return b === B.TAIGA ? [0.045 * v, 0.14 * v, 0.09 * v] : [0.06 * v, 0.17 * v, 0.08 * v]; }),
+    mk(makeLeafyGeo(), leaf, (b, k) => { const v = 0.8 + hash2(k, 4) * 0.35; const o = hash2(k, 9); if (b !== B.JUNGLE && o > 0.86) return [0.26 * v, 0.2 * v, 0.07 * v]; return b === B.JUNGLE ? [0.04 * v, 0.2 * v, 0.06 * v] : b === B.SWAMP ? [0.12 * v, 0.17 * v, 0.08 * v] : [0.09 * v, 0.2 * v, 0.06 * v] .map((x, j) => x * (o < 0.3 ? [1.25, 1.05, 0.8][j] : 1)); }),
   ];
   treeDirty = false;
 }
@@ -802,7 +822,7 @@ function seasonField(k, cold) {
   // each field keeps its own crop colour all year; the seasons only nudge it a little (greener in spring,
   // warmer at harvest, duller and a touch frosted in a cold winter)
   const v = 0.88 + hash2(k, 77) * 0.24, pick = hash2(k, 13), m = G.month || 0;
-  const base = pick < 0.4 ? [0.3, 0.42, 0.13] : pick < 0.65 ? [0.55, 0.47, 0.2] : pick < 0.85 ? [0.38, 0.45, 0.16] : [0.42, 0.32, 0.19];
+  const base = pick < 0.4 ? [0.26, 0.34, 0.12] : pick < 0.65 ? [0.46, 0.39, 0.18] : pick < 0.85 ? [0.32, 0.37, 0.15] : [0.36, 0.27, 0.17];
   const tint = m <= 2 ? [0.94, 1.06, 0.92] : m <= 5 ? [1, 1, 1] : m <= 8 ? [1.07, 0.98, 0.88] : cold ? [1.12, 1.12, 1.18] : [0.96, 0.94, 0.92];
   return [base[0] * v * tint[0], base[1] * v * tint[1], base[2] * v * tint[2]];
 }
@@ -986,7 +1006,7 @@ function syncCamera() {
   scene.fog.near = dist * 1.4; scene.fog.far = dist * 5.5 + 60;
   // the sun follows the view so shadows stay sharp where you look
   const sd = Math.max(40, dist * 1.3);
-  sun.position.set(tx + 0.55 * sd, ty + 0.75 * sd, tz + 0.35 * sd); sun.target.position.set(tx, ty, tz); sun.target.updateMatrixWorld();
+  sun.position.set(tx + 0.6 * sd, ty + 0.62 * sd, tz + 0.38 * sd); sun.target.position.set(tx, ty, tz); sun.target.updateMatrixWorld();
   const sc = sun.shadow.camera, half = Math.min(140, dist * 1.1 + 6); sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.near = 1; sc.far = sd * 3; sc.updateProjectionMatrix();
 }
 function rayFromScreen(sx, sy) {
@@ -1014,13 +1034,14 @@ function install() {
   document.body.insertBefore(cv, document.body.firstChild);
   renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.12;
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.98;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xcfe3f1, 100, 600);
+  scene = new THREE.Scene(); scene.fog = new THREE.Fog(0xb4c0c8, 100, 600);
   camera = new THREE.PerspectiveCamera(FOV, window.innerWidth / window.innerHeight, 0.1, 2000);
-  hemi = new THREE.HemisphereLight(0xc4ddff, 0x3d4a2a, 0.85); scene.add(hemi);
-  sun = new THREE.DirectionalLight(0xfff1d6, 2.6); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; scene.add(sun); scene.add(sun.target);
+  hemi = new THREE.HemisphereLight(0xb3c3d4, 0x4a3f2c, 1.05); scene.add(hemi);
+  sun = new THREE.DirectionalLight(0xffe6c4, 2.15); sun.castShadow = true; sun.shadow.intensity = 0.55; sun.shadow.radius = 3; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; scene.add(sun); scene.add(sun.target);
   buildSky();
+  const vg = document.createElement('div'); vg.id = 'vignette3d'; vg.style.cssText = 'position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(10,8,6,0.38) 100%)'; document.body.insertBefore(vg, cv.nextSibling);
   const lb = document.createElement('div'); lb.id = 'labels3d'; document.body.insertBefore(lb, cv.nextSibling); labelBox = lb;
   window.addEventListener('resize', () => renderer.setSize(window.innerWidth, window.innerHeight));
   // orbit: middle mouse or Alt+drag turns and tilts the view

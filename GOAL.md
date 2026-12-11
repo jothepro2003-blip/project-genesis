@@ -63,3 +63,11 @@ The owner wants this to be **more than they ever hoped it could be**: it should 
   - The 3D tests start Chromium with SwiftShader (software graphics). Frame rates from them mean nothing for real hardware; on a real machine, measure with the in-game ` key readout.
 - **Desktop app:** the plan is to wrap the built page in Electron (or Tauri). The simulation runs the same in an app as in a browser. Real speed gains come from the Web Worker and the GPU renderer.
 - **Rule:** never put model names in the game files or the docs.
+
+## 3D round 4: mood and texture (2026-12-11)
+The user felt the map was flat, too bright and had harsh shadows, and missed the "texture" of the 2D map. They also wanted darker, war-fitting tones that still look like the real world. Done:
+- Earthier palette: olive meadows, dark woods, ochre steppe, umber rock, deeper trees with some autumn ones.
+- Ground texture in the terrain shader: dry/lush patches, fine grain, layered rock on slopes, small bumps that catch the light.
+- Softer shadows (shadow intensity 0.55), more fill light, slightly lower sun, exposure 0.98.
+- Muted sky and haze; darker, less neon water with less glare and calmer lagoon foam.
+- A soft dark vignette at the screen edges.
