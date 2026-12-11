@@ -791,7 +791,7 @@ let fields = null, worksM = null, derricks = null, clouds = null, cloudData = nu
 const FIELD_OK = () => new Set([B.GRASS, B.PLAINS, B.SAVANNA, B.HILLS]);
 function buildFieldMeshes() {
   const pl = new THREE.PlaneGeometry(1, 1); pl.rotateX(-Math.PI / 2);
-  fields = new THREE.InstancedMesh(pl, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), 40000); fields.receiveShadow = true;
+  fields = new THREE.InstancedMesh(pl, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), 40000); // drawn over the ground, never fighting it fields.receiveShadow = true;
   const bx = new THREE.BoxGeometry(1, 1, 1); bx.translate(0, 0.5, 0);
   worksM = new THREE.InstancedMesh(bx, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), 6000); worksM.castShadow = worksM.receiveShadow = true;
   const dr = new THREE.ConeGeometry(0.5, 1, 4, 1, true); dr.translate(0, 0.5, 0);
@@ -830,7 +830,9 @@ function updateFields() {
         const e = 0.15, hx = hAt(px + e, py) - hAt(px - e, py), hz = hAt(px, py + e) - hAt(px, py - e);
         nrm.set(-hx / (2 * e), 1, -hz / (2 * e)).normalize();
         tmpQ.setFromUnitVectors(up, nrm);
-        tmpM.compose(tmpV.set(px, hAt(px, py) + 0.03, py), tmpQ, tmpS.set(0.42, 1, 0.42));
+        // sit the field just above the highest bump under it, so no ground pokes through
+        const h0 = hAt(px, py); let lift = 0; for (const [ox, oy] of [[-0.21, -0.21], [0.21, -0.21], [-0.21, 0.21], [0.21, 0.21], [0, -0.21], [0, 0.21], [-0.21, 0], [0.21, 0]]) { const plane = h0 + (hx * ox + hz * oy) / (2 * e); lift = Math.max(lift, hAt(px + ox, py + oy) - plane); }
+        tmpM.compose(tmpV.set(px, h0 + lift + 0.025, py), tmpQ, tmpS.set(0.42, 1, 0.42));
         fields.setMatrixAt(nf, tmpM); const col = seasonField(t * 4 + k, cold); fields.setColorAt(nf++, tmpC.setRGB(col[0], col[1], col[2]));
       }
     }

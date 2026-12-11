@@ -42419,8 +42419,7 @@ void main() {
   function buildFieldMeshes() {
     const pl = new PlaneGeometry(1, 1);
     pl.rotateX(-Math.PI / 2);
-    fields = new InstancedMesh(pl, new MeshStandardMaterial({ color: 16777215, roughness: 1 }), 4e4);
-    fields.receiveShadow = true;
+    fields = new InstancedMesh(pl, new MeshStandardMaterial({ color: 16777215, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), 4e4);
     const bx = new BoxGeometry(1, 1, 1);
     bx.translate(0, 0.5, 0);
     worksM = new InstancedMesh(bx, new MeshStandardMaterial({ color: 16777215, roughness: 0.8 }), 6e3);
@@ -42481,7 +42480,13 @@ void main() {
           const e = 0.15, hx = hAt(px2 + e, py2) - hAt(px2 - e, py2), hz = hAt(px2, py2 + e) - hAt(px2, py2 - e);
           nrm.set(-hx / (2 * e), 1, -hz / (2 * e)).normalize();
           tmpQ.setFromUnitVectors(up, nrm);
-          tmpM.compose(tmpV.set(px2, hAt(px2, py2) + 0.03, py2), tmpQ, tmpS.set(0.42, 1, 0.42));
+          const h0 = hAt(px2, py2);
+          let lift = 0;
+          for (const [ox, oy] of [[-0.21, -0.21], [0.21, -0.21], [-0.21, 0.21], [0.21, 0.21], [0, -0.21], [0, 0.21], [-0.21, 0], [0.21, 0]]) {
+            const plane = h0 + (hx * ox + hz * oy) / (2 * e);
+            lift = Math.max(lift, hAt(px2 + ox, py2 + oy) - plane);
+          }
+          tmpM.compose(tmpV.set(px2, h0 + lift + 0.025, py2), tmpQ, tmpS.set(0.42, 1, 0.42));
           fields.setMatrixAt(nf, tmpM);
           const col = seasonField(t * 4 + k, cold);
           fields.setColorAt(nf++, tmpC.setRGB(col[0], col[1], col[2]));
