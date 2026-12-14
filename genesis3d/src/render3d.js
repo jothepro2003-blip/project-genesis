@@ -32,7 +32,7 @@ let fieldTex = null, fieldData = null, grassMaskTex = null, grassMask = null, gr
 const uBump = { value: 1 }, uField = { value: null }, uMapSize = { value: new THREE.Vector2(1, 1) }, uLine = { value: 1 };
 const uDim = { value: new THREE.Color(1, 1, 1) }, uGlint = { value: new THREE.Color(1, 1, 1) }; // day and night: how dark unlit things get, and the sun's (or moon's) glint colour
 const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpC = new THREE.Color();
-const ray = new THREE.Raycaster(); const uWash = { value: 1 };
+const ray = new THREE.Raycaster(); const uWash = { value: 1 }; const uBGlowTex = { value: null }, uBGlow = { value: 0.5 };
 let yaw = 0, tiltAdj = 0; // player orbit (middle mouse / Alt-drag)
 let plazas = null, trees = null, houses = null, roofs = null, keeps = null, wallsM = null, towersM = null, soldiers = null, banners = null, hulls = null, sails = null;
 let labelBox = null; const labelPool = [];
@@ -134,6 +134,30 @@ function tileRGB(gx, gy) {
   for (let k = 0; k < 4; k++) { const i = ids[k]; let [r, g, b] = tileBase(i); if (M.river[i] && isLand(i)) { r = r * 0.35 + RIVER[0] * 0.65; g = g * 0.35 + RIVER[1] * 0.65; b = b * 0.35 + RIVER[2] * 0.65; } out[0] += r * ws[k]; out[1] += g * ws[k]; out[2] += b * ws[k]; }
   return out;
 }
+// the ground's painted detail, shared by the playable land and the far islands (GLSL; needs vWP, vWN, diffuseColor)
+const NOISE_GLSL = 'float th21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\nfloat tn2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(th21(i),th21(i+vec2(1,0)),f.x), mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x), f.y); }\n';
+const GROUND_GLSL = `      // ground texture: patches of dry and lush land, fine grain, and layered rock on steep faces
+      vec2 gp = vWP.xz; float landK = smoothstep(0.02, 0.2, vWP.y), slopeK = smoothstep(0.12, 0.45, 1.0 - vWN.y);
+      float macro = tn2(gp*0.31 + 7.0)*0.55 + tn2(gp*0.83)*0.3 + tn2(gp*2.1)*0.15;
+      float dry = smoothstep(0.5, 0.78, macro), lush = 1.0 - smoothstep(0.22, 0.5, macro);
+      vec3 gc = diffuseColor.rgb;
+      gc = mix(gc, gc*vec3(1.16, 1.02, 0.74), dry*0.42*landK*(1.0 - slopeK));
+      gc = mix(gc, gc*vec3(0.74, 0.88, 0.78), lush*0.38*landK);
+      vec2 sp = mix(gp, vec2(vWP.x + vWP.z, vWP.y*1.6), smoothstep(0.25, 0.6, 1.0 - vWN.y)); // on cliffs, run the grain up the face instead of stretching it
+      float dn = tn2(sp*9.0)*0.4 + tn2(sp*23.0)*0.32 + tn2(sp*61.0)*0.18 + tn2(sp*150.0)*0.1;
+      gc *= 0.8 + dn*0.4;
+      float strata = 0.5 + 0.5*sin(vWP.y*9.0 + tn2(gp*0.9)*7.0 + tn2(sp*4.0)*2.5);
+      gc *= mix(1.0, 0.86 + strata*0.18 + (tn2(sp*3.0) - 0.5)*0.2, slopeK*landK);
+`;
+const BUMP_GLSL = `      {
+        // small bumps catch the light, so the ground reads as soil, grass and stone rather than plastic
+        vec2 q = mix(vWP.xz, vec2(vWP.x + vWP.z, vWP.y*1.6), smoothstep(0.25, 0.6, 1.0 - vWN.y)); float e = 0.04;
+        #define BH(v) (tn2((v)*2.3)*0.45 + tn2((v)*6.5)*0.33 + tn2((v)*17.0)*0.22)
+        float gx = (BH(q + vec2(e, 0.0)) - BH(q - vec2(e, 0.0))) / (2.0*e), gz = (BH(q + vec2(0.0, e)) - BH(q - vec2(0.0, e))) / (2.0*e);
+        float rk = smoothstep(0.12, 0.45, 1.0 - vWN.y), fadeB = 1.0 - smoothstep(60.0, 220.0, length(cameraPosition - vWP));
+        float bs = mix(0.07, 0.16, rk) * smoothstep(0.02, 0.2, vWP.y) * fadeB * uBump;
+        normal = normalize(normal - (viewMatrix * vec4(gx*bs, 0.0, gz*bs, 0.0)).xyz);
+      }`;
 function buildTerrain() {
   Wt = M.W; Ht = M.H; HMAX = 6.5 * Math.sqrt(M.W / 210);
   SUB = M.W * M.H > 30000 ? 2 : 3;
@@ -158,21 +182,10 @@ function buildTerrain() {
   fieldData = new Uint8Array(Wt * Ht * 4); fieldTex = new THREE.DataTexture(fieldData, Wt, Ht, THREE.RGBAFormat); fieldTex.magFilter = fieldTex.minFilter = THREE.NearestFilter; fieldTex.needsUpdate = true;
   uField.value = fieldTex; uMapSize.value.set(Wt, Ht);
   terrMat.onBeforeCompile = sh => {
-    sh.uniforms.uWash = uWash; sh.uniforms.uBump = uBump; sh.uniforms.uField = uField; sh.uniforms.uMapSize = uMapSize; sh.uniforms.uLine = uLine;
+    sh.uniforms.uWash = uWash; sh.uniforms.uBump = uBump; sh.uniforms.uField = uField; sh.uniforms.uMapSize = uMapSize; sh.uniforms.uLine = uLine; sh.uniforms.uBGlowTex = uBGlowTex; sh.uniforms.uBGlow = uBGlow;
     sh.vertexShader = 'varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.fragmentShader = 'varying vec3 vWP; varying vec3 vWN; uniform float uWash; uniform float uBump; uniform sampler2D uField; uniform vec2 uMapSize; uniform float uLine;\nfloat th21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\nfloat tn2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(th21(i),th21(i+vec2(1,0)),f.x), mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x), f.y); }\n' + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `#include <color_fragment>
-      // ground texture: patches of dry and lush land, fine grain, and layered rock on steep faces
-      vec2 gp = vWP.xz; float landK = smoothstep(0.02, 0.2, vWP.y), slopeK = smoothstep(0.12, 0.45, 1.0 - vWN.y);
-      float macro = tn2(gp*0.31 + 7.0)*0.55 + tn2(gp*0.83)*0.3 + tn2(gp*2.1)*0.15;
-      float dry = smoothstep(0.5, 0.78, macro), lush = 1.0 - smoothstep(0.22, 0.5, macro);
-      vec3 gc = diffuseColor.rgb;
-      gc = mix(gc, gc*vec3(1.16, 1.02, 0.74), dry*0.42*landK*(1.0 - slopeK));
-      gc = mix(gc, gc*vec3(0.74, 0.88, 0.78), lush*0.38*landK);
-      vec2 sp = mix(gp, vec2(vWP.x + vWP.z, vWP.y*1.6), smoothstep(0.25, 0.6, 1.0 - vWN.y)); // on cliffs, run the grain up the face instead of stretching it
-      float dn = tn2(sp*9.0)*0.4 + tn2(sp*23.0)*0.32 + tn2(sp*61.0)*0.18 + tn2(sp*150.0)*0.1;
-      gc *= 0.8 + dn*0.4;
-      float strata = 0.5 + 0.5*sin(vWP.y*9.0 + tn2(gp*0.9)*7.0 + tn2(sp*4.0)*2.5);
-      gc *= mix(1.0, 0.86 + strata*0.18 + (tn2(sp*3.0) - 0.5)*0.2, slopeK*landK);
+    sh.fragmentShader = 'varying vec3 vWP; varying vec3 vWN; uniform float uWash; uniform float uBump; uniform sampler2D uField; uniform vec2 uMapSize; uniform float uLine; uniform sampler2D uBGlowTex; uniform float uBGlow;\n' + NOISE_GLSL + sh.fragmentShader.replace('#include <map_fragment>', '').replace('#include <color_fragment>', `#include <color_fragment>
+${GROUND_GLSL}
       // farmland: each farmed tile is split into a patchwork of plots with furrows, hedge gaps and the odd fallow plot
       vec2 ti = floor(gp); vec4 fd = texture2D(uField, (ti + 0.5) / uMapSize);
       if (fd.a > 0.01) {
@@ -192,14 +205,11 @@ function buildTerrain() {
       vec4 tcol = texture2D(map, vMapUv);
       float ta = tcol.a > 0.9 ? tcol.a * uLine * (0.7 + 0.3*tn2(vWP.xz*13.0)) : tcol.a * uWash;
       diffuseColor.rgb = mix(diffuseColor.rgb, tcol.rgb, ta);`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      {
-        // small bumps catch the light, so the ground reads as soil, grass and stone rather than plastic
-        vec2 q = mix(vWP.xz, vec2(vWP.x + vWP.z, vWP.y*1.6), smoothstep(0.25, 0.6, 1.0 - vWN.y)); float e = 0.04;
-        #define BH(v) (tn2((v)*2.3)*0.45 + tn2((v)*6.5)*0.33 + tn2((v)*17.0)*0.22)
-        float gx = (BH(q + vec2(e, 0.0)) - BH(q - vec2(e, 0.0))) / (2.0*e), gz = (BH(q + vec2(0.0, e)) - BH(q - vec2(0.0, e))) / (2.0*e);
-        float rk = smoothstep(0.12, 0.45, 1.0 - vWN.y), fadeB = 1.0 - smoothstep(60.0, 220.0, length(cameraPosition - vWP));
-        float bs = mix(0.07, 0.16, rk) * smoothstep(0.02, 0.2, vWP.y) * fadeB * uBump;
-        normal = normalize(normal - (viewMatrix * vec4(gx*bs, 0.0, gz*bs, 0.0)).xyz);
+${BUMP_GLSL}`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { // national borders glow: a bright line in the nation's own colour with a soft halo, faint by day, vivid at night
+        vec4 bg = texture2D(uBGlowTex, vMapUv); vec3 gcol = bg.rgb; float l = dot(gcol, vec3(0.3, 0.59, 0.11));
+        gcol = max(mix(vec3(l), gcol, 1.8), 0.0);
+        totalEmissiveRadiance += gcol * gcol * bg.a * uBGlow;
       }`);
   };
   terrain = new THREE.Mesh(terrGeo, terrMat); terrain.receiveShadow = true; terrain.castShadow = true;
@@ -368,6 +378,20 @@ function civGlow(slot, civ, rgb, fill, CW, CH, S) { // a soft outline and light 
   gc.globalCompositeOperation = 'source-over'; gc.globalAlpha = fill; gc.filter = 'blur(' + (S * 0.3).toFixed(1) + 'px)'; gc.drawImage(G_.mask, 0, 0, CW, CH); gc.filter = 'none'; gc.globalAlpha = 1;
   return G_.cv;
 }
+// the glow of the borders: the border lines, drawn sharp and then blurred wide on top, in a small texture of
+// their own (3 pixels a tile) that the ground adds as light
+let _bgTex = null;
+function borderGlow() {
+  if (!_lineCv) return; const GW = Wt * 3, GH = Ht * 3;
+  if (!_glowCv || _glowCv.width !== GW || _glowCv.height !== GH) { _glowCv = document.createElement('canvas'); _glowCv.width = GW; _glowCv.height = GH; if (_bgTex) _bgTex.dispose(); _bgTex = null; }
+  const g = _glowCv.getContext('2d'); g.clearRect(0, 0, GW, GH); g.imageSmoothingEnabled = true; g.globalCompositeOperation = 'lighter';
+  const blur = 'filter' in g;
+  if (blur) { g.filter = 'blur(2.5px)'; g.globalAlpha = 0.8; g.drawImage(_lineCv, 0, 0, GW, GH); g.filter = 'blur(1px)'; g.globalAlpha = 0.8; g.drawImage(_lineCv, 0, 0, GW, GH); g.filter = 'none'; }
+  else { const sm = document.createElement('canvas'); sm.width = Wt; sm.height = Ht; const sc = sm.getContext('2d'); sc.drawImage(_lineCv, 0, 0, Wt, Ht); g.globalAlpha = 0.8; g.drawImage(sm, 0, 0, GW, GH); }
+  g.globalAlpha = 0.9; g.drawImage(_lineCv, 0, 0, GW, GH); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  if (!_bgTex) { _bgTex = new THREE.CanvasTexture(_glowCv); _bgTex.flipY = false; _bgTex.colorSpace = THREE.SRGBColorSpace; uBGlowTex.value = _bgTex; }
+  _bgTex.needsUpdate = true;
+}
 function drawTerritory(force) {
   if (!terrCanvas) return;
   const sel = selCivId(), mode = R.mode, eco = mode === 'economy', now = performance.now();
@@ -390,6 +414,7 @@ function drawTerritory(force) {
     if (_fillKey !== R.ovVer + mode) { _fillKey = R.ovVer + mode; const fc = _fillCv.getContext('2d'); fc.clearRect(0, 0, CW, CH); fc.imageSmoothingEnabled = true; fc.filter = 'blur(' + (S * 0.35).toFixed(1) + 'px)'; fc.drawImage(R.ovFill, 0, 0, CW, CH); fc.filter = 'none'; }
     ctx.drawImage(_fillCv, 0, 0);
   }
+  if (_pl || !_glowCv) borderGlow();
   if (mode === 'political') ctx.drawImage(_washCv, 0, 0);
   ctx.drawImage(_lineCv, 0, 0);
   // trade routes as roads on the ground (bright in the Economy view)
@@ -425,6 +450,7 @@ function updateDepthTex() {
   for (let i = 0; i < W * H; i++) d[i] = Math.min(raw[i], bl[i] * 1.05) * 255;
   depthTex.needsUpdate = true;
 }
+let _deep = null; function _deepTex() { if (!_deep) { _deep = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat); _deep.unpackAlignment = 1; _deep.needsUpdate = true; } return _deep; }
 function buildWater() {
   depthTex = new THREE.DataTexture(new Uint8Array(Wt * Ht), Wt, Ht, THREE.RedFormat); depthTex.unpackAlignment = 1; depthTex.magFilter = THREE.LinearFilter; depthTex.minFilter = THREE.LinearFilter; updateDepthTex();
   const pad = Math.max(Wt, Ht) * 3;
@@ -433,7 +459,7 @@ function buildWater() {
     transparent: true, fog: true, depthWrite: false,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uTime: { value: 0 }, uDepth: { value: depthTex }, uSize: { value: new THREE.Vector2(Wt, Ht) }, uSun: { value: new THREE.Vector3(0.5, 0.7, 0.3) },
-      uSkyTop: { value: new THREE.Color(0x4f6d8c) }, uSkyHor: { value: new THREE.Color(0xb4c0c8) }, uDim, uGlint,
+      uSkyTop: { value: new THREE.Color(0x4f6d8c) }, uSkyHor: { value: new THREE.Color(0xb4c0c8) }, uDim, uGlint, uFarDepth: { value: _deepTex() }, uFarBox: { value: new THREE.Vector4(-1e5, -1e5, 2e5, 2e5) },
     }]),
     vertexShader: `varying vec3 vW;
       #include <fog_pars_vertex>
@@ -441,7 +467,7 @@ function buildWater() {
       #include <fog_vertex>
       }`,
     fragmentShader: `precision highp float;
-      uniform float uTime; uniform sampler2D uDepth; uniform vec2 uSize; uniform vec3 uSun; uniform vec3 uSkyTop; uniform vec3 uSkyHor; uniform vec3 uDim; uniform vec3 uGlint; varying vec3 vW;
+      uniform float uTime; uniform sampler2D uDepth; uniform sampler2D uFarDepth; uniform vec4 uFarBox; uniform vec2 uSize; uniform vec3 uSun; uniform vec3 uSkyTop; uniform vec3 uSkyHor; uniform vec3 uDim; uniform vec3 uGlint; varying vec3 vW;
       #include <fog_pars_fragment>
       float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
@@ -468,7 +494,8 @@ function buildWater() {
         float inside = 1.0 - smoothstep(0.0, 3.0, dout);
         float d0 = texture2D(uDepth, clamp(uv, 0.0, 1.0)).r;
         d0 = mix(d0, 1.0, smoothstep(-10.0, 1.0, dout) * smoothstep(0.02, 0.12, d0));
-        float depth = mix(1.0, d0, inside);
+        float dFar = texture2D(uFarDepth, (vW.xz - uFarBox.xy) / uFarBox.zw).r; // shallows round the far islands
+        float depth = mix(dFar, d0, inside);
         float camD = length(cameraPosition - vW);
         vec2 sl = waveSlope(vW.xz, camD);
         // fine chop close up
@@ -499,10 +526,10 @@ function buildWater() {
         foam = max(foam, (1.0 - smoothstep(0.0, 0.03, depth)) * (0.6 + 0.4*n2(vW.xz*9.0 - uTime)));
         // white caps on the open sea, close up
         float cap = smoothstep(0.82, 1.0, n2(vW.xz*1.2 + uTime*0.15)) * smoothstep(0.4, 0.9, depth) * smoothstep(0.35, 0.6, length(sl)) * (1.0 - smoothstep(20.0, 60.0, camD));
-        foam = max(foam*inside, cap*0.6);
+        foam = max(foam, cap*0.6);
         col = mix(col, vec3(0.82,0.86,0.86)*uDim, foam*0.85);
         float a = mix(0.8, 0.97, smoothstep(0.0, 0.25, depth));
-        gl_FragColor = vec4(col, max(mix(a, 1.0, smoothstep(-6.0, 0.0, dout)), foam));
+        gl_FragColor = vec4(col, max(mix(a, 1.0, smoothstep(-6.0, 0.0, dout) * smoothstep(0.12, 0.45, depth)), foam));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -1570,6 +1597,23 @@ function roomSurface(mat, kind) {
   };
   mat.customProgramCacheKey = () => 'room' + kind;
 }
+// Zoomed out or looking down from high up, the camera rises above the hall's roof or stands behind a wall. Any
+// part of the hall that stands between the camera and the table is cut away (like a doll's house), so the
+// table and the map always show; the floor, and the walls beyond the table, stay.
+const uCutY = { value: 0 }, uCutR = { value: new THREE.Vector4() }, uCutRoof = { value: new THREE.Vector2(1e9, 1e9) }; // roof: (camera height above which the top is cut off, height cut down to)
+function roomCutaway(mat) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uCutY = uCutY; sh.uniforms.uCutR = uCutR; sh.uniforms.uCutRoof = uCutRoof;
+    sh.vertexShader = 'varying vec3 vCutP;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vCutP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'varying vec3 vCutP; uniform float uCutY; uniform vec4 uCutR; uniform vec2 uCutRoof;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      if (cameraPosition.y > uCutRoof.x && vCutP.y > uCutRoof.y) discard; // seen from above the roof: lift the roof and the upper walls off
+      if (vCutP.y > uCutY && cameraPosition.y > vCutP.y + 0.01) {
+        vec3 q = cameraPosition + (vCutP - cameraPosition) * ((cameraPosition.y - uCutY) / (cameraPosition.y - vCutP.y));
+        if (q.x > uCutR.x && q.x < uCutR.z && q.z > uCutR.y && q.z < uCutR.w) discard;
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'roomCut';
+}
 function buildWarRoomGLB() {
   const g = new THREE.Group(), W = Wt, H = Ht, k = W, top = 0.7, floorY = top - 0.5 * k;
   const civs = (G.civs || []).filter(c => c && c.alive !== false); let teamN = 0;
@@ -1582,6 +1626,7 @@ function buildWarRoomGLB() {
     if (m.map && (name.endsWith('_baked') || name === 'team')) {
       m.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       const mat = new THREE.MeshBasicMaterial({ map: m.map, side: THREE.DoubleSide, toneMapped: false, fog: false });
+      if (root === roomGLB.hall) roomCutaway(mat);
       const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = root !== roomGLB.hall; g.add(mesh); g.userData.baked = true; continue;
     }
     const mat = new THREE.MeshStandardMaterial({ color: col, roughness: m.roughness != null ? m.roughness : 0.8, metalness: m.metalness || 0, map: m.map || null, side: m.side });
@@ -1595,6 +1640,8 @@ function buildWarRoomGLB() {
     if (name === 'window') g.userData.windows = boxes;
     if (name === 'flame') { g.userData.flameMat = mat; (g.userData.flameMats = g.userData.flameMats || []).push(mat); }
   } };
+  uCutRoof.value.set(floorY + 2.9 * k, floorY + 1.15 * k);
+  uCutY.value = top; uCutR.value.set(W / 2 - 0.9 * k, H / 2 - 0.68 * H / 0.66 - 0.06 * k, W / 2 + 0.9 * k, H / 2 + 0.68 * H / 0.66 + 0.06 * k); // the table, with a little room round it
   const xfRoom = new THREE.Matrix4().compose(new THREE.Vector3(W / 2, floorY, H / 2), new THREE.Quaternion(), new THREE.Vector3(k, k, k));
   const xfTable = new THREE.Matrix4().compose(new THREE.Vector3(W / 2, top, H / 2), new THREE.Quaternion(), new THREE.Vector3(k, k, (H / 0.66)));
   add(roomGLB.hall, xfRoom); add(roomGLB.table, xfTable); add(roomGLB.props, xfRoom);
@@ -1845,11 +1892,13 @@ function dnPush() { // some materials copy their uniforms when built (those with
     if (!m || !m.uniforms) continue; if (m.uniforms.uDim && m.uniforms.uDim !== uDim) m.uniforms.uDim.value.copy(uDim.value); if (m.uniforms.uGlint && m.uniforms.uGlint !== uGlint) m.uniforms.uGlint.value.copy(uGlint.value);
   }
 }
+const BGLOW_DAY = 0.5, BGLOW_NIGHT = 1.05; // how strongly the borders glow by day and at night
 function dayNight() {
-  if (G3.war) { uDim.value.setRGB(1, 1, 1); uGlint.value.setRGB(1, 1, 1); DN.el = 0.62; dnPush(); if (nightLights) nightLights.visible = false; return; }
+  if (G3.war) { uBGlow.value = BGLOW_DAY; uDim.value.setRGB(1, 1, 1); uGlint.value.setRGB(1, 1, 1); DN.el = 0.62; dnPush(); if (nightLights) nightLights.visible = false; return; }
   const t = DN.fixed != null ? DN.fixed : ((R.time || 0) / 420 + DN.t0) % 1;
   let [nt, du] = DN.on || DN.fixed != null ? dnPhase(t) : [0, 0];
   DN.nt = nt; DN.du = du; DN.el = 0.62 - du * 0.38;
+  uBGlow.value = BGLOW_DAY + (BGLOW_NIGHT - BGLOW_DAY) * Math.max(nt, du * 0.4);
   sun.color.copy(dnMix('sun', du, nt)); sun.intensity = dnMix('si', du, nt);
   hemi.color.copy(dnMix('sky', du, nt)); hemi.groundColor.copy(dnMix('gnd', du, nt)); hemi.intensity = dnMix('hi', du, nt);
   scene.fog.color.copy(dnMix('fog', du, nt));
@@ -1869,19 +1918,19 @@ function updateNightLights() {
     const geo = new THREE.PlaneGeometry(2, 2); geo.rotateX(-Math.PI / 2);
     const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uNight: { value: 0 }, uTime: { value: 0 }, uFar: { value: 0 } },
       vertexShader: `uniform float uFar; varying vec2 vUv; varying vec3 vC; varying vec3 vP;
-        void main(){ vUv = uv * 2.0 - 1.0; vC = instanceColor * (1.0 + uFar * 0.8); vec4 w = modelMatrix * instanceMatrix * vec4(position * (1.0 + uFar * 1.6), 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+        void main(){ vUv = uv * 2.0 - 1.0; vC = instanceColor * (1.0 + uFar * 0.25); vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
       fragmentShader: `uniform float uNight; uniform float uTime; varying vec2 vUv; varying vec3 vC; varying vec3 vP;
         float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
         void main(){ float r = length(vUv); if (r > 1.0) discard;
-          float pool = pow(1.0 - r, 2.2) * 0.55;
-          vec2 g = floor(vP.xz * 9.0); float win = step(0.86, h(g)) * (0.6 + 0.4 * sin(uTime * (1.0 + h(g + 3.0) * 2.0) + h(g) * 40.0)) * smoothstep(0.85, 0.3, r);
-          gl_FragColor = vec4(vC * (pool + win * 0.9) * uNight, 1.0); }` });
+          float pool = pow(1.0 - r, 2.6) * 0.6;
+          vec2 g = floor(vP.xz * 11.0); float win = step(0.8, h(g)) * (0.65 + 0.35 * sin(uTime * (1.0 + h(g + 3.0) * 2.0) + h(g) * 40.0)) * smoothstep(0.8, 0.2, r);
+          gl_FragColor = vec4(vC * (pool + win * 1.2) * uNight, 1.0); }` });
     nightLights = new THREE.InstancedMesh(geo, mat, 4000); nightLights.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(4000 * 3), 3);
     nightLights.frustumCulled = false; nightLights.renderOrder = 4; nightLights.count = 0; scene.add(nightLights);
   }
   let n = 0;
   for (const c of G.cities || []) {
-    if (n >= 4000) break; const cx = c.x + 0.5, cy = c.y + 0.5, rr = (cityR.get(c.id) || 0.4) + 0.45 + Math.min(1.2, Math.sqrt(c.pop) / 140);
+    if (n >= 4000) break; const cx = c.x + 0.5, cy = c.y + 0.5, rr = (cityR.get(c.id) || 0.4) * 1.05 + 0.25 + Math.min(0.5, Math.sqrt(c.pop) / 300);
     const sieged = G.tick - (c.besieged || -99) < 3, k = Math.min(1.3, 0.45 + Math.log10(Math.max(10, c.pop)) * 0.2);
     tmpM.compose(tmpV.set(cx, hAt(cx, cy) + 0.08, cy), tmpQ.identity(), tmpS.set(rr, 1, rr)); nightLights.setMatrixAt(n, tmpM);
     nightLights.setColorAt(n, sieged ? tmpC.setRGB(1.3 * k, 0.28 * k, 0.12 * k) : tmpC.setRGB(1.0 * k, 0.68 * k, 0.32 * k)); n++;
@@ -1889,59 +1938,79 @@ function updateNightLights() {
   nightLights.count = n; nightLights.instanceMatrix.needsUpdate = true; nightLights.instanceColor.needsUpdate = true;
 }
 // ---------- lands beyond the edge ----------
-// The playable world no longer floats alone in an empty sea: islands and far coasts lie all round it, out of
-// reach (nothing can be built or clicked there), fading into the haze. Hidden in the war room.
-let farLands = null;
+// The playable world no longer floats alone in an empty sea: islands lie all round it, out of reach (nothing can
+// be built or clicked there), fading into the haze. Hidden in the war room. They are made like the real land:
+// shaped by noise with ridged mountains, coloured from the map's own land, with the same painted ground detail,
+// and the sea knows how deep it is round them, so they get the same turquoise shallows and surf as the map.
+let farLands = null, farDepthTex = null;
+function islandH(I, x, z, under) { // height of one far island at world (x, z); under: only the shape under water
+  const dx = x - I.cx, dz = z - I.cz, u = (dx * I.ca + dz * I.sa) / I.ex, v = (-dx * I.sa + dz * I.ca) * I.ex;
+  const wx = (vnoise(x * 0.05 + I.s, z * 0.05) - 0.5) * I.r * 0.7, wz = (vnoise(x * 0.05, z * 0.05 + I.s) - 0.5) * I.r * 0.7;
+  const d = Math.hypot(u + wx, v + wz) / I.r, n = fbm(x * 0.08 + I.s, z * 0.08 - I.s);
+  const e = d * (0.72 + n * 0.56), land = smooth(1.0, 0.4, e);
+  let h = Math.pow(land, 1.6) * I.hk * (0.4 + n * 0.9) + 0.4 * land - 0.28 - 3.2 * smooth(0.95, 1.9, e);
+  if (!under) { const m = smooth(0.55, 0.95, land); if (m > 0) h += m * Math.max(0, ridged(x * 1.3, z * 1.3) - 0.3) * I.hk * 0.9; }
+  return h;
+}
 function buildFarLands() {
-  if (farLands) { scene.remove(farLands); farLands.geometry.dispose(); for (const ch of farLands.children) ch.geometry.dispose(); farLands = null; }
-  const S = Math.max(Wt, Ht), N = Math.round(22 + S / 9), parts = [], halos = [];
-  const sea = [0.5, 0.52, 0.42], sand = [0.72, 0.64, 0.46], grass = [0.32, 0.42, 0.16], forest = [0.16, 0.27, 0.1], rock = [0.45, 0.42, 0.38], snow = [0.86, 0.87, 0.88];
+  if (farLands) { scene.remove(farLands); farLands.geometry.dispose(); farLands = null; }
+  const S = Math.max(Wt, Ht), N = Math.round(22 + S / 9), parts = [], isl = [];
   const seed = (G.seed || 1) | 0;
+  // the colours of the map's own lowlands, to paint the islands with
+  const pool = []; for (let k = 0; pool.length < 64 && k < 4000; k++) { const i = Math.floor(hash2(k, seed + 21) * Wt * Ht); if (isLand(i) && !M.river[i] && Hs[i] < HMAX * 0.35) pool.push(tileBase(i)); }
+  if (!pool.length) pool.push([0.3, 0.4, 0.17]);
   for (let k = 0; k < N; k++) {
-    // a spot on a ring round the map, far enough out to be clearly outside it
     // spread evenly round the whole map, corners included, so every way the camera turns has land on the horizon
     const out = 6 + Math.pow(hash2(k, seed + 7), 1.4) * S * 0.75, P = 2 * (Wt + Ht);
     let u = ((k + 0.15 + hash2(k, seed + 3) * 0.7) / N) * P, cx, cz;
     if (u < Wt) { cx = u; cz = -out; } else if ((u -= Wt) < Ht) { cx = Wt + out; cz = u; } else if ((u -= Ht) < Wt) { cx = Wt - u; cz = Ht + out; } else { u -= Wt; cx = -out; cz = Ht - u; }
     if (hash2(k, seed + 13) < 0.2) { cx += Math.sign(cx - Wt / 2) * out * 0.7; cz += Math.sign(cz - Ht / 2) * out * 0.7; } // some drift out past the corners
-    const r = 3 + Math.pow(hash2(k, seed + 9), 2) * (S * 0.16) * (0.5 + out / S), g = 28;
-    const geo = new THREE.PlaneGeometry(r * 2.6, r * 2.6, g, g); geo.rotateX(-Math.PI / 2);
-    const pos = geo.attributes.position, col = new Float32Array(pos.count * 3), hk = Math.min(HMAX * 0.6, 0.8 + r * 0.12) * (0.6 + hash2(k, seed + 11) * 0.8);
+    const r = 3 + Math.pow(hash2(k, seed + 9), 2) * (S * 0.16) * (0.5 + out / S), ang = hash2(k, seed + 15) * Math.PI;
+    const I = { cx, cz, r, ca: Math.cos(ang), sa: Math.sin(ang), ex: 0.7 + hash2(k, seed + 17) * 0.75, s: k * 13.7 + 3,
+      hk: HMAX * (0.25 + hash2(k, seed + 11) * 0.7) * Math.min(1, 0.35 + r / 14),
+      cols: [0, 1, 2].map(j => pool[Math.floor(hash2(k * 3 + j, seed + 19) * pool.length)]) };
+    isl.push(I);
+    const half = 2.0 * r * Math.max(I.ex, 1 / I.ex), g = Math.round(clamp(half * 0.8, 16, 64));
+    const geo = new THREE.PlaneGeometry(half * 2, half * 2, g, g); geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let v = 0; v < pos.count; v++) { const x = pos.getX(v) + cx, z = pos.getZ(v) + cz; pos.setXYZ(v, x, islandH(I, x, z), z); }
+    geo.computeVertexNormals();
+    const nrm = geo.attributes.normal, col = new Float32Array(pos.count * 3);
     for (let v = 0; v < pos.count; v++) {
-      const x = pos.getX(v), z = pos.getZ(v), d = Math.hypot(x, z) / r;
-      const n = vnoise((cx + x) * 0.18, (cz + z) * 0.18) * 0.6 + vnoise((cx + x) * 0.5, (cz + z) * 0.5) * 0.4;
-      const e = d * (0.7 + n * 0.7), land = smooth(1.0, 0.35, e); // 1 inland, 0 out at sea, a soft shore between
-      let h = land * land * hk * (0.55 + n * 0.9) - 0.6 * (1 - land) + 0.12 * land;
-      pos.setY(v, h); pos.setX(v, x + cx); pos.setZ(v, z + cz);
-      const c = h < -0.25 ? sea : h < 0.14 ? sand : h < hk * 0.75 ? (n > 0.5 ? forest : grass) : h < hk * 1.15 ? rock : snow;
-      col[v * 3] = c[0] * (0.9 + n * 0.2); col[v * 3 + 1] = c[1] * (0.9 + n * 0.2); col[v * 3 + 2] = c[2] * (0.9 + n * 0.2);
+      const x = pos.getX(v), h = pos.getY(v), z = pos.getZ(v), slope = 1 - nrm.getY(v), n = fbm(x * 1.7 + 50, z * 1.7);
+      const a = I.cols[0], b = I.cols[1], c2 = I.cols[2], t = smooth(0.35, 0.65, vnoise(x * 0.07 + I.s, z * 0.07)), t2 = smooth(0.5, 0.8, vnoise(x * 0.11, z * 0.11 + I.s)) * 0.6;
+      let R = a[0] + (b[0] - a[0]) * t, Gc = a[1] + (b[1] - a[1]) * t, B = a[2] + (b[2] - a[2]) * t; R += (c2[0] - R) * t2; Gc += (c2[1] - Gc) * t2; B += (c2[2] - B) * t2;
+      if (h > 0.05) { // the same rules as the playable land: rock on steep and high ground, snow on peaks, sand on the shore
+        const rock = smooth(0.18, 0.42, slope + (n - 0.5) * 0.15) * 0.85 + smooth(0.55, 0.85, h / HMAX) * 0.5, rk = Math.min(1, rock);
+        R += (ROCK[0] - R) * rk; Gc += (ROCK[1] - Gc) * rk; B += (ROCK[2] - B) * rk;
+        const snow = smooth(0.66, 0.8, h / HMAX + (n - 0.5) * 0.12) * (1 - smooth(0.35, 0.6, slope)); R += (SNOW[0] - R) * snow; Gc += (SNOW[1] - Gc) * snow; B += (SNOW[2] - B) * snow;
+        const beach = (1 - smooth(0.1, 0.32, h)) * 0.6; R += (SAND[0] - R) * beach; Gc += (SAND[1] - Gc) * beach; B += (SAND[2] - B) * beach;
+        const m = 0.84 + n * 0.32; R *= m; Gc *= m; B *= m;
+      } else { const d = Math.max(0.35, smooth(0, 2.5, -h)); R = SAND[0] + (SEABED[0] - SAND[0]) * d; Gc = SAND[1] + (SEABED[1] - SAND[1]) * d; B = SAND[2] + (SEABED[2] - SAND[2]) * d; }
+      col[v * 3] = R; col[v * 3 + 1] = Gc; col[v * 3 + 2] = B;
     }
-    geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals(); parts.push(geo);
-    const hg = new THREE.PlaneGeometry(r * 3.6, r * 3.6, 1, 1); hg.rotateX(-Math.PI / 2); hg.translate(cx, 0.06, cz); halos.push(hg);
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); parts.push(geo);
   }
-  const geo = joinGeos(parts.map(g => [g, null]));
-  farLands = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: false }));
-  farLands.receiveShadow = false; farLands.castShadow = false; farLands.visible = !G3.war; scene.add(farLands);
-  // turquoise shallows round each island, like the coasts of the playable world
-  const hp = [], hu = []; for (const g of halos) { const n = g.index ? g.toNonIndexed() : g; hp.push(...n.attributes.position.array); hu.push(...n.attributes.uv.array); }
-  const hgeo = new THREE.BufferGeometry(); hgeo.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3)); hgeo.setAttribute('uv', new THREE.Float32BufferAttribute(hu, 2));
-  const halo = new THREE.Mesh(hgeo, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: true, uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog]),
-    vertexShader: `varying vec2 vUv; varying vec3 vW;
-      #include <fog_pars_vertex>
-      void main(){ vUv = uv; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); vW = position; gl_Position = projectionMatrix * mvPosition;
-      #include <fog_vertex>
-      }`,
-    fragmentShader: `varying vec2 vUv; varying vec3 vW; uniform vec3 uDim;
-      #include <fog_pars_fragment>
-      float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float nn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(hh(i), hh(i+vec2(1,0)), f.x), mix(hh(i+vec2(0,1)), hh(i+vec2(1,1)), f.x), f.y); }
-      void main(){ float d = length(vUv - 0.5) * 2.0 + (nn(vW.xz * 0.12) - 0.5) * 0.22 + (nn(vW.xz * 0.4) - 0.5) * 0.08; float a = smoothstep(1.0, 0.5, d) * 0.55;
-        gl_FragColor = vec4(mix(vec3(0.05, 0.34, 0.5), vec3(0.2, 0.62, 0.66), smoothstep(0.9, 0.4, d))*uDim, a);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        #include <fog_fragment>
-      }` }));
-  halo.material.uniforms.uDim = { value: new THREE.Color(1, 1, 1) }; halo.renderOrder = 3; farLands.add(halo); farLands.userData.halo = halo;
+  const geo = joinGeos(parts.map(g => [g, null])); for (const g of parts) g.dispose();
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uBump = uBump;
+    sh.vertexShader = 'varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = 'varying vec3 vWP; varying vec3 vWN; uniform float uBump;\n' + NOISE_GLSL + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + GROUND_GLSL + '\n diffuseColor.rgb = gc;').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + BUMP_GLSL);
+  };
+  mat.customProgramCacheKey = () => 'farLand';
+  farLands = new THREE.Mesh(geo, mat); farLands.receiveShadow = false; farLands.castShadow = false; farLands.visible = !G3.war; scene.add(farLands);
+  // how deep the sea is round the islands, for the water (1 = open ocean)
+  const pad = Math.max(Wt, Ht) * 3, X0 = -pad, Z0 = -pad, SX = Wt + pad * 2, SZ = Ht + pad * 2, step = Math.max(1, Math.max(SX, SZ) / 2048);
+  const RX = Math.ceil(SX / step), RZ = Math.ceil(SZ / step), dd = new Uint8Array(RX * RZ).fill(255);
+  for (const I of isl) {
+    const half = 2.0 * I.r * Math.max(I.ex, 1 / I.ex), i0 = Math.max(0, Math.floor((I.cx - half - X0) / step)), i1 = Math.min(RX - 1, Math.ceil((I.cx + half - X0) / step)), j0 = Math.max(0, Math.floor((I.cz - half - Z0) / step)), j1 = Math.min(RZ - 1, Math.ceil((I.cz + half - Z0) / step));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const h = islandH(I, X0 + (i + 0.5) * step, Z0 + (j + 0.5) * step, true), d = Math.round(clamp(-h / 3.2, 0, 1) * 255), o = j * RX + i; if (d < dd[o]) dd[o] = d; }
+  }
+  if (farDepthTex) farDepthTex.dispose();
+  farDepthTex = new THREE.DataTexture(dd, RX, RZ, THREE.RedFormat); farDepthTex.unpackAlignment = 1; farDepthTex.magFilter = farDepthTex.minFilter = THREE.LinearFilter; farDepthTex.needsUpdate = true;
+  if (waterMat) { waterMat.uniforms.uFarDepth.value = farDepthTex; waterMat.uniforms.uFarBox.value.set(X0, Z0, RX * step, RZ * step); }
+  G3._far = { n: isl.length, res: [RX, RZ], verts: geo.attributes.position.count };
 }
 function setupWorld() {
   for (const o of [terrain, water, ...(trees || [])]) if (o) { scene.remove(o); o.geometry.dispose(); }

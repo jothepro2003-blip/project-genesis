@@ -184,6 +184,20 @@ function openCtxMenu(sx, sy) {
   };
   m.oncontextmenu = e => e.preventDefault();
 }
+// the divine-action buttons in the side panel follow the same rules as the toolbar: a power of a later age is
+// greyed out and locked (with the year it unlocks), one you cannot afford or that is still gathering strength is dimmed
+function panelPowerLocks() {
+  if (!G || !G.gods || typeof isLocked !== 'function') return; const sb = G.gods.sandbox, b = G.gods.belief;
+  document.querySelectorAll('#panel button[data-act^="pow:"], #side button[data-act^="pow:"]').forEach(bt => {
+    const k = bt.dataset.act.split(':')[1], lk = isLocked(k), cd = typeof cdLeft === 'function' ? cdLeft(YOU, k) : 0, poor = !lk && !sb && b < powerCost(k);
+    if (bt.dataset.t0 == null) bt.dataset.t0 = bt.title || '';
+    const t = lk ? `🔒 Unlocks in year ${unlockYear(k)} (${ageOf(unlockYear(k)).n})` + (bt.dataset.t0 ? ' — ' + bt.dataset.t0 : '') : cd > 0 ? `⏳ Ready again in ${cd} years` + (bt.dataset.t0 ? ' — ' + bt.dataset.t0 : '') : poor ? `✨ Costs ${powerCost(k)} belief; you have ${Math.floor(b)}` + (bt.dataset.t0 ? ' — ' + bt.dataset.t0 : '') : bt.dataset.t0;
+    if (bt.title !== t) bt.title = t;
+    bt.disabled = lk || cd > 0; bt.classList.toggle('locked', lk); bt.classList.toggle('poor', poor || cd > 0);
+    let s = bt.querySelector('.lk'); if (lk && !s) { s = h('span', { class: 'lk' }); bt.appendChild(s); }
+    if (s) { if (lk) { const y = '🔒' + unlockYear(k); if (s.textContent !== y) s.textContent = y; } else s.remove(); }
+  });
+}
 function costBadge(k) { const c = k === 'chosen' ? 0 : TOOLS.find(t => t.k === k)?.t === 'brush' ? 'brush' : POWER_COST[k]; return c ? `<span class="tc" data-k="${k}" data-cost="${c === 'brush' ? BRUSH_COST : c}">✨${c === 'brush' ? '·' : c}</span>` : ''; }
 // grey out powers you cannot afford (cheap: runs with the top bar refresh)
 function updateAfford() {
@@ -211,6 +225,7 @@ function updateAfford() {
     const n = activeMissions(YOU), cap = missionCap(), t = cap >= 99 ? `${n}/∞` : `${n}/${cap}`;
     if (mc.textContent !== t) { mc.textContent = t; mc.classList.toggle('full', n >= cap); bt.dataset.t0 = (bt.dataset.t0 || bt.title).split(' — Missions:')[0] + ' — Missions: ' + missionsLine(); if (!bt.classList.contains('locked')) bt.title = bt.dataset.t0; }
   });
+  panelPowerLocks();
   document.querySelectorAll('#tools .tc').forEach(e => { if (e.dataset.k === 'prophet' || e.dataset.k === 'submit') { const c = powerCost(e.dataset.k); if (+e.dataset.cost !== c) { e.dataset.cost = c; e.textContent = '✨' + c; } } if (e.parentElement.classList.contains('tool')) e.parentElement.classList.toggle('poor', !sb && b < +e.dataset.cost); });
 }
 function updateDock() {

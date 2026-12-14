@@ -25,7 +25,7 @@ function renderPanel(force) {
   else if (UI.tab === 'inspect') html = R.sel ? (R.sel.type === 'city' ? panelCity(cityMap.get(R.sel.id)) : panelCiv(G.civs[R.sel.id])) : `<div class="empty">Click a city, nation or army on the map to inspect it.<br><br>Tip: the 🔍 Inspect tool is selected by default. Press <kbd>Esc</kbd> to return to it.</div>`;
   if (html === UI._lastHtml && !force) return;
   UI._lastHtml = html;
-  const st = body.scrollTop; body.innerHTML = html; body.scrollTop = st;
+  const st = body.scrollTop; body.innerHTML = html; body.scrollTop = st; if (typeof panelPowerLocks === 'function') panelPowerLocks();
   body.querySelectorAll('canvas[data-chart]').forEach(drawChart);
 }
 function panelWorld() {

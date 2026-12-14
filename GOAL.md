@@ -186,3 +186,11 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
 - The table still stretches to fit the map on every world size (checked tiny and large).
 - The normal and roughness maps are taken out of the files, since an unlit room never uses them: 11 MB down to 6.6 MB to download the first time the War Room opens.
 - The window sunbeams are gone with v3 (the windows are part of the baked texture); the code-built room is still the fallback without http.
+
+## Patch 7.15: what you see from above, glowing borders, locked buttons, real far islands (2026-12-14)
+- **War Room from above:** zoomed all the way out or looking straight down, the camera went above the hall's roof and the screen was brown. Now the hall is cut away like a doll's house: anything between the camera and the table goes, and from above the roof the roof and the upper walls lift off, so you look down into the room at the table. Normal views are unchanged.
+- **Glowing borders:** every national border now glows in the nation's own colour (war fronts in red), with a soft halo. Faint by day, vivid at night, so you can tell who is who in the dark.
+- **Town lights:** they no longer swell as you zoom out. Each is a tighter pool over the town itself with more lit windows, so towns look like towns instead of big blobs of light.
+- **Side panel powers:** the divine-action buttons for a city or nation follow the same age locks as the toolbar: a power of a later age is greyed out, shows 🔒 and its unlock year, and cannot be pressed (they always refused when cast; now they look it). A power you cannot afford is dimmed; one still gathering strength is locked with a countdown in its tooltip.
+- **Far islands:** remade like the real land: noise-shaped with ridged mountains, coloured from the map's own lowlands, with the same rock, snow and sand rules and the same painted ground detail. The sea knows how deep it is round them, so they get the same turquoise shallows and rolling surf as the map's coasts (the old flat halo is gone).
+- New tests: `genesis3d/tests/topdown3d.js` (War Room and map seen from straight above, zoomed out) and `genesis-src/tests/p715.js` (panel powers locked by age). `genesis3d/tests/nightlook3d.js` takes day and night screenshots.
