@@ -1577,6 +1577,13 @@ function buildWarRoomGLB() {
   uRoomC.value.set(W / 2, floorY, H / 2); uRoomK.value = k;
   const add = (root, xf) => { for (const { m, geo, boxes } of mergeByMaterial(root, xf)) {
     const name = (m.name || '').toLowerCase(), col = m.color ? m.color.clone() : new THREE.Color(0xaaaaaa);
+    // v3 room: the light is baked into its textures, so those parts are drawn unlit, exactly as painted (no tone
+    // mapping, fog or civ tint; the banners keep their own crest). Candle flames still glow and flicker.
+    if (m.map && (name.endsWith('_baked') || name === 'team')) {
+      m.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      const mat = new THREE.MeshBasicMaterial({ map: m.map, side: THREE.DoubleSide, toneMapped: false, fog: false });
+      const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = root !== roomGLB.hall; g.add(mesh); g.userData.baked = true; continue;
+    }
     const mat = new THREE.MeshStandardMaterial({ color: col, roughness: m.roughness != null ? m.roughness : 0.8, metalness: m.metalness || 0, map: m.map || null, side: m.side });
     if (name === 'team') { const c = civs[teamN++ % Math.max(1, civs.length)]; if (c && c.color) mat.color.setRGB(lin(c.color[0]), lin(c.color[1]), lin(c.color[2])); mat.side = THREE.DoubleSide; }
     if (name === 'window') { mat.emissive.set(0xfff2dc); mat.emissiveIntensity = 1.3; }
@@ -1586,7 +1593,7 @@ function buildWarRoomGLB() {
     if (name !== 'window' && name !== 'flame') { mat.envMap = roomEnv(); mat.envMapIntensity = kind === 4 ? 0.45 : kind === 2 ? 0.3 : 0.12; if (kind === 4) mat.metalness = 0.85; roomSurface(mat, kind); }
     const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; mesh.castShadow = root !== roomGLB.hall; g.add(mesh);
     if (name === 'window') g.userData.windows = boxes;
-    if (name === 'flame') g.userData.flameMat = mat;
+    if (name === 'flame') { g.userData.flameMat = mat; (g.userData.flameMats = g.userData.flameMats || []).push(mat); }
   } };
   const xfRoom = new THREE.Matrix4().compose(new THREE.Vector3(W / 2, floorY, H / 2), new THREE.Quaternion(), new THREE.Vector3(k, k, k));
   const xfTable = new THREE.Matrix4().compose(new THREE.Vector3(W / 2, top, H / 2), new THREE.Quaternion(), new THREE.Vector3(k, k, (H / 0.66)));
@@ -1638,11 +1645,11 @@ function setWarRoom(on) {
   waterMat.uniforms.uSkyTop.value.set(G3.war ? 0x3e5068 : 0x4f6d8c); waterMat.uniforms.uSkyHor.value.set(G3.war ? 0x8a7660 : 0xb4c0c8);
   const b = document.querySelector('#compass3d [data-war]'); if (b) b.classList.toggle('on', G3.war);
 }
-G3._roomInfo = () => warRoom && { W: Wt, H: Ht, c: uRoomC.value.toArray(), k: uRoomK.value, win: (warRoom.userData.windows || []).map(b => [...b.min.toArray(), ...b.max.toArray()].map(v => +v.toFixed(1))), box: (() => { const b = new THREE.Box3().setFromObject(warRoom); return [...b.min.toArray(), ...b.max.toArray()].map(v => +v.toFixed(0)); })() };
-G3.setWarRoom = setWarRoom; G3.warRoomGLB = () => !!(warRoom && warRoom.userData.glb);
+G3._roomInfo = () => warRoom && { W: Wt, H: Ht, baked: !!warRoom.userData.baked, flames: (warRoom.userData.flameMats || []).length, c: uRoomC.value.toArray(), k: uRoomK.value, win: (warRoom.userData.windows || []).map(b => [...b.min.toArray(), ...b.max.toArray()].map(v => +v.toFixed(1))), box: (() => { const b = new THREE.Box3().setFromObject(warRoom); return [...b.min.toArray(), ...b.max.toArray()].map(v => +v.toFixed(0)); })() };
+G3.setWarRoom = setWarRoom; G3.warRoomGLB = () => !!(warRoom && warRoom.userData.glb); G3._flameI = () => warRoom && (warRoom.userData.flameMats || []).map(m => +m.emissiveIntensity.toFixed(2));
 function warFrame() {
   if (!G3.war || !warRoom) return; const { flames, lights, flameMat, shaftMat } = warRoom.userData; if (shaftMat) shaftMat.uniforms.uTime.value = R.time;
-  if (flameMat) { flameMat.emissiveIntensity = 2.3 + Math.sin(R.time * 11) * 0.25 + Math.sin(R.time * 23) * 0.15; for (let i = 0; i < lights.length; i++) lights[i].intensity = 230 * (0.88 + Math.sin(R.time * 11 + i * 3) * 0.08); return; }
+  if (flameMat) { const fi = 2.3 + Math.sin(R.time * 11) * 0.25 + Math.sin(R.time * 23) * 0.15; for (const fm of warRoom.userData.flameMats) fm.emissiveIntensity = fi; for (let i = 0; i < lights.length; i++) lights[i].intensity = 230 * (0.88 + Math.sin(R.time * 11 + i * 3) * 0.08); return; }
   for (let i = 0; i < flames.length; i++) { const f = 0.85 + Math.sin(R.time * 11 + i * 3) * 0.08 + Math.sin(R.time * 23 + i) * 0.05; flames[i].scale.set(f, 1.8 * f, f); lights[i].intensity = 230 * f; }
 }
 

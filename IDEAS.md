@@ -29,6 +29,7 @@ Marks: ★ = you love it · ? = maybe, decide later · (designer) = needs models
 ## Waiting on the designer
 - ✖ **War Room v2:** tried 2026-12-12 and dropped. The baked v2 room looked bad in game, so we went back to the v1 room (with the shader touch-up from Patch 7.2). No more work with this designer is planned.
 - ✔ **Concrete wall redesign:** arrived 2026-12-12 with a matching tower (Patch 7.5).
+- ✔ **War Room v3:** baked room from Blender, in the game 2026-12-14 (Patch 7.14), drawn unlit with flickering candles.
 
 ## Found while testing
 - **Treasuries after fewer cities:** with fewer, bigger nations the median treasury at year 420 went up (one test seed: 21k → 64k; others mixed). The richest stay under 1M. Watch it; trim gold if nations sit on piles.

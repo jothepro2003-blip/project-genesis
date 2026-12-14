@@ -49754,6 +49754,15 @@ void main() {
     const add = (root, xf) => {
       for (const { m, geo, boxes } of mergeByMaterial(root, xf)) {
         const name = (m.name || "").toLowerCase(), col = m.color ? m.color.clone() : new Color(11184810);
+        if (m.map && (name.endsWith("_baked") || name === "team")) {
+          m.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+          const mat2 = new MeshBasicMaterial({ map: m.map, side: DoubleSide, toneMapped: false, fog: false });
+          const mesh2 = new Mesh(geo, mat2);
+          mesh2.castShadow = root !== roomGLB.hall;
+          g.add(mesh2);
+          g.userData.baked = true;
+          continue;
+        }
         const mat = new MeshStandardMaterial({ color: col, roughness: m.roughness != null ? m.roughness : 0.8, metalness: m.metalness || 0, map: m.map || null, side: m.side });
         if (name === "team") {
           const c = civs[teamN++ % Math.max(1, civs.length)];
@@ -49783,7 +49792,10 @@ void main() {
         mesh.castShadow = root !== roomGLB.hall;
         g.add(mesh);
         if (name === "window") g.userData.windows = boxes;
-        if (name === "flame") g.userData.flameMat = mat;
+        if (name === "flame") {
+          g.userData.flameMat = mat;
+          (g.userData.flameMats = g.userData.flameMats || []).push(mat);
+        }
       }
     };
     const xfRoom = new Matrix4().compose(new Vector3(W / 2, floorY, H / 2), new Quaternion(), new Vector3(k, k, k));
@@ -49879,18 +49891,20 @@ void main() {
     const b = document.querySelector("#compass3d [data-war]");
     if (b) b.classList.toggle("on", G3.war);
   }
-  G3._roomInfo = () => warRoom && { W: Wt, H: Ht, c: uRoomC.value.toArray(), k: uRoomK.value, win: (warRoom.userData.windows || []).map((b) => [...b.min.toArray(), ...b.max.toArray()].map((v) => +v.toFixed(1))), box: (() => {
+  G3._roomInfo = () => warRoom && { W: Wt, H: Ht, baked: !!warRoom.userData.baked, flames: (warRoom.userData.flameMats || []).length, c: uRoomC.value.toArray(), k: uRoomK.value, win: (warRoom.userData.windows || []).map((b) => [...b.min.toArray(), ...b.max.toArray()].map((v) => +v.toFixed(1))), box: (() => {
     const b = new Box3().setFromObject(warRoom);
     return [...b.min.toArray(), ...b.max.toArray()].map((v) => +v.toFixed(0));
   })() };
   G3.setWarRoom = setWarRoom;
   G3.warRoomGLB = () => !!(warRoom && warRoom.userData.glb);
+  G3._flameI = () => warRoom && (warRoom.userData.flameMats || []).map((m) => +m.emissiveIntensity.toFixed(2));
   function warFrame() {
     if (!G3.war || !warRoom) return;
     const { flames, lights, flameMat, shaftMat } = warRoom.userData;
     if (shaftMat) shaftMat.uniforms.uTime.value = R.time;
     if (flameMat) {
-      flameMat.emissiveIntensity = 2.3 + Math.sin(R.time * 11) * 0.25 + Math.sin(R.time * 23) * 0.15;
+      const fi = 2.3 + Math.sin(R.time * 11) * 0.25 + Math.sin(R.time * 23) * 0.15;
+      for (const fm of warRoom.userData.flameMats) fm.emissiveIntensity = fi;
       for (let i = 0; i < lights.length; i++) lights[i].intensity = 230 * (0.88 + Math.sin(R.time * 11 + i * 3) * 0.08);
       return;
     }

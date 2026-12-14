@@ -178,3 +178,11 @@ Feedback: the designer's room (kept under 30,000 triangles) looked flat and plas
 ## Patch 7.13: small fixes (2026-12-12)
 - A town on a tiny island is walled round its own houses (a little sea fort) instead of a ring standing out at sea.
 - The "belief is full" message test now starts just under the line; the message itself always worked in play.
+
+## Patch 7.14: War Room v3 (2026-12-14)
+- A new War Room hall, table and props (made in Blender, light baked into the textures) replace the v1 room files in `assets/` (same names, same size and layout; v1 is still in the git history).
+- The baked parts are drawn unlit, exactly as painted: no game lighting, tone mapping, fog or civ tint. The banners keep their own red-and-gold crest.
+- The candle flames (24 on the walls, 4 on the table, 1 on the desk) still glow and flicker; the flicker now reaches the flames in all three files, not only one.
+- The table still stretches to fit the map on every world size (checked tiny and large).
+- The normal and roughness maps are taken out of the files, since an unlit room never uses them: 11 MB down to 6.6 MB to download the first time the War Room opens.
+- The window sunbeams are gone with v3 (the windows are part of the baked texture); the code-built room is still the fallback without http.
