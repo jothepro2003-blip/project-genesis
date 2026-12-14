@@ -3,7 +3,7 @@ const { chromium } = require('playwright'); const path = require('path');
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 2 });
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
-  await p.goto('file://' + path.resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(800);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(800);
   const r = await p.evaluate(() => {
     closeModal(); newGame({ seed: 4004, size: 'small', type: 'continents', civs: 7, sandbox: true, goal: 'none' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; while (G.year < 200) simTick();
     UI.clouds = false; document.querySelectorAll('#chronicle,#legend,.toast').forEach(e => e.style.display = 'none');
@@ -28,6 +28,6 @@ const { chromium } = require('playwright'); const path = require('path');
     const per = 1.7; R.time = Math.ceil(R.time / per) * per - a.id * 0.37 % per + per * 0.3; // mid-flight
     while (((R.time + a.id * 0.37) % per) / per > 0.4 || ((R.time + a.id * 0.37) % per) / per < 0.25) R.time += 0.01;
     drawWorld(0.0); });
-  await p.screenshot({ path: '/home/user/screenshots/r4b_siege.png', clip: { x: 300, y: 150, width: 1000, height: 620 } });
+  await p.screenshot({ path: require('path').join(__dirname, 'out', 'r4b_siege.png'), clip: { x: 300, y: 150, width: 1000, height: 620 } });
   console.log(JSON.stringify({ errs, r })); await b.close();
 })();

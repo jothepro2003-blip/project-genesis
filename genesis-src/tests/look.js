@@ -7,7 +7,7 @@ fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true });
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message + ' @ ' + (e.stack || '').split('\n')[1]));
-  await p.goto('file://' + path.resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(800);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(800);
   const info = await p.evaluate(([seed, size]) => { closeModal(); newGame({ seed, size, type: 'continents', civs: 7, sandbox: true, goal: 'none' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; while (G.year < 260) simTick(); R.ovDirty = true; buildOverlay(); UI.clouds = false;
     const cap = G.cities.slice().sort((a, b) => b.pop - a.pop)[0]; window._c = cap; return { year: G.year, cities: G.cities.length, W: M.W, H: M.H, cap: cap.name, pop: Math.round(cap.pop) }; }, [seed, size]);
   const res = {};

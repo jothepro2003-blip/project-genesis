@@ -1,13 +1,13 @@
 // Showcase shots for round 2: the same town through the ages and defence ranks, selection, caravans, map modes.
 const { chromium } = require('playwright'); const path = require('path');
 (async () => {
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await chromium.launch({ args: require('./env').args });
   const p = await b.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 });
   const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-  await p.goto('file://' + path.resolve(__dirname, '../../Genesis3D.html')); await p.waitForTimeout(1500);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../Genesis3D.html')).href); await p.waitForTimeout(1500);
   await p.evaluate(() => { closeModal(); newGame({ seed: 4242, size: 'medium', type: 'continents', civs: 8, sandbox: true, goal: 'none' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; for (let k = 0; k < 12 * 260; k++) simTick(); }).catch(e => errs.push('setup ' + e));
   await p.waitForTimeout(2500);
-  const out = process.argv[2] || '/home/user/shots3d/r2'; require('fs').mkdirSync(out, { recursive: true });
+  const out = process.argv[2] || require('./env').shots('r2'); require('fs').mkdirSync(out, { recursive: true });
   const shot = async (n, clip) => { await p.waitForTimeout(2200); await p.screenshot({ path: `${out}/${n}.png`, clip }); };
   const mid = { x: 400, y: 150, width: 900, height: 560 };
   // a big town to dress up

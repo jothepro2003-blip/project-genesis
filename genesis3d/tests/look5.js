@@ -1,12 +1,12 @@
 const { chromium } = require('playwright'); const path = require('path');
 (async () => {
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await chromium.launch({ args: require('./env').args });
   const p = await b.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: +(process.env.DSF || 1) });
   const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-  await p.goto('file://' + path.resolve(__dirname, '../../index.html')); await p.waitForTimeout(1500);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../index.html')).href); await p.waitForTimeout(1500);
   await p.evaluate(() => { closeModal(); newGame({ seed: 4242, size: 'medium', type: 'continents', civs: 8, sandbox: true, goal: 'none' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; G.month = 4; for (let k = 0; k < 12 * 200; k++) simTick(); document.querySelectorAll('.panel,#side,#chron,#legend').forEach(e => e.style.visibility = 'hidden'); });
   await p.waitForTimeout(2500);
-  const out = process.argv[2] || '/home/user/shots3d/r3'; require('fs').mkdirSync(out, { recursive: true });
+  const out = process.argv[2] || require('./env').shots('r3'); require('fs').mkdirSync(out, { recursive: true });
   const views = {
     forest: () => { let best = 0, bv = -1; for (let i = 0; i < M.N; i++) { if (M.biome[i] !== B.FOREST) continue; const x = i % M.W, y = (i / M.W) | 0; let n = 0; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const j = (y + dy) * M.W + x + dx; if (j >= 0 && j < M.N && M.biome[j] === B.FOREST) n++; } if (n > bv) { bv = n; best = i; } } R.cam.x = best % M.W + 0.5; R.cam.y = ((best / M.W) | 0) + 2.5; R.cam.z = 50; G3.setView(0.4, 0.3); },
     mid: () => { const c = G.cities.slice().sort((a, b) => b.pop - a.pop)[2]; R.cam.x = c.x + 2; R.cam.y = c.y + 2; R.cam.z = 22; G3.setView(0.3, 0.15); },

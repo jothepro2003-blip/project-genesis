@@ -4,7 +4,7 @@ const { chromium } = require('playwright'); const path = require('path');
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 2 });
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
-  await p.goto('file://' + path.resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(800);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(800);
   await p.evaluate(() => { closeModal(); newGame({ seed: 4004, size: 'small', type: 'continents', civs: 7, sandbox: true, goal: 'none' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; while (G.year < 120) simTick(); });
   await p.evaluate(() => {
     const cv = document.createElement('canvas'); cv.id = 'gal'; cv.width = 1500; cv.height = 860; cv.style = 'position:fixed;left:0;top:0;z-index:999;background:#7fae5c';

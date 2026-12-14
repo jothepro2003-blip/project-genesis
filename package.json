@@ -1,0 +1,25 @@
+{
+  "name": "project-genesis",
+  "version": "1.0.0",
+  "description": "A god-game civilisation simulator in a single HTML file. Nations settle a procedurally generated world, farm, trade, research, worship, wage war and collapse, all on their own. You can watch, inspect anything, champion one people, or step in with 31 divine powers.",
+  "scripts": {
+    "test": "node genesis3d/tests/suite.js",
+    "serve": "node genesis3d/tests/serve.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jothepro2003-blip/project-genesis.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/jothepro2003-blip/project-genesis/issues"
+  },
+  "homepage": "https://github.com/jothepro2003-blip/project-genesis#readme",
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  },
+  "private": true
+}

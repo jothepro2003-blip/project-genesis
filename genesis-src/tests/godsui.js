@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message)); 
-  await p.goto('file://' + require('path').resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(800);
+  await p.goto(require('url').pathToFileURL(require('path').resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(800);
   await p.screenshot({ path: 'g_new.png' });
   await p.evaluate(() => { closeModal(); newGame({ seed: 4040, size: 'small', type: 'continents', civs: 7, rival: 'wrathful' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); for (let i = 0; i < 12 * 150; i++) simTick(); G.gods.belief = 240; UI.tab = 'god'; renderPanel(true); setMode('gods'); });
   await p.waitForTimeout(600); await p.screenshot({ path: 'g_panel.png' });

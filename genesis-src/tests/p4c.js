@@ -5,7 +5,7 @@ let pass = 0, fail = 0; const ok = (name, c, info) => { console.log((c ? 'PASS '
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1200, height: 800 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
-  await p.goto('file://' + path.resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(700);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(700);
   await p.evaluate(() => { closeModal(); newGame({ seed: 777, size: 'medium', type: 'continents', civs: 8, sandbox: true, goal: 'none' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; TW.sync = true; while (G.year < 250) simTick(); }); // checks 1-4 draw synchronously; 4c checks the workers
 
   // 1) incremental borders: after each stretch of history, the patched overlay equals a full rebuild, byte for byte

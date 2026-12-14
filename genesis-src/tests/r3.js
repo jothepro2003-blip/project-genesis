@@ -6,7 +6,7 @@ const OUT = f => path.join(__dirname, 'out', f);
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message + ' @ ' + (e.stack || '').split('\n')[1]));
-  await p.goto('file://' + path.resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(800);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(800);
   const out = []; const chk = (n, ok, d) => out.push(`${ok ? 'PASS' : 'FAIL'} | ${n} | ${d || ''}`);
 
   // new-world dialog: the two new settings

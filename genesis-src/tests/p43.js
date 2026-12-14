@@ -4,7 +4,7 @@ const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS | 
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
-  await p.goto('file://' + path.resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(700);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(700);
   await p.evaluate(() => { closeModal(); newGame({ seed: 4004, size: 'medium', type: 'continents', civs: 8, sandbox: true, goal: 'none', disasters: false, catastrophes: false }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; while (G.year < 300) simTick(); G._actor = 0; });
   ok('sandbox: Fortify the same small town again and again, straight to Grandmaster (Master and Grandmaster added in 5b)', ...await p.evaluate(() => { const c = G.cities.filter(c => c.sc <= 2).sort((a, b) => b.pop - a.pop)[0]; const tiers = []; for (let k = 0; k < 8; k++) { Powers.fortify(c); tiers.push(defTier(c)); } return [tiers[tiers.length - 1] === DEF_TIER_MAX, { size: SIZE_N[c.sc], tiers }]; }));
   ok('sandbox: Call to Arms twice in the same year', ...await p.evaluate(() => { const c = G.cities.slice().sort((a, b) => b.pop - a.pop)[0]; const civ = civOf(c); const a1 = Powers.callArms(civ); const a2 = Powers.callArms(civ); return [a1 !== false && a2 !== false, { a1, a2 }]; }));

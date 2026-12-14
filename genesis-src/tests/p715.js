@@ -5,7 +5,7 @@ const res = []; const ok = (n, c, d) => { res.push(c); console.log((c ? 'PASS | 
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1400, height: 850 } });
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
-  await p.goto('file://' + path.resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(700);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(700);
   await p.evaluate(() => { closeModal(); newGame({ seed: 5150, size: 'small', type: 'continents', civs: 6, sandbox: false }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; while (G.year < 8) simTick(); G.gods.belief = 5000; });
   const look = () => p.evaluate(() => {
     const c = G.cities.slice().sort((a, b) => b.pop - a.pop)[0]; doAct('city:' + c.id); renderPanel(true);

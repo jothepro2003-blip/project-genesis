@@ -4,7 +4,7 @@ const { chromium } = require('playwright'); const path = require('path');
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
-  await p.goto('file://' + path.resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(800);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(800);
   const R0 = await p.evaluate(() => { closeModal(); newGame({ seed: 4004, size: 'small', type: 'continents', civs: 7, goal: 'dominion' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true;
     G.gods.choosing = true; const me = alive().filter(c => !c.horde).sort((a, b) => b.st.pop - a.st.pop)[0]; choosePeople(me);
     for (let i = 0; i < 12 * 305; i++) simTick(); if (!peopleOf(YOU)) setPatron(alive().filter(c => !c.horde).sort((a, b) => b.st.pop - a.st.pop)[0]); return { year: G.year }; });

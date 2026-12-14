@@ -5,7 +5,7 @@ const results = []; const ok = (name, pass, info) => { results.push(pass); conso
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
-  await p.goto('file://' + path.resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(700);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(700);
 
   // 1) oil on every big landmass, whatever the climate
   const oil = await p.evaluate(() => {

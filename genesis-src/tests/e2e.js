@@ -6,7 +6,7 @@ const results = []; const ok = (name, pass, info = '') => { results.push([pass ?
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 1920, height: 1080 } });
   const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message + ' @ ' + (e.stack || '').split('\n').slice(1, 4).join(' | '))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-  await p.goto('file://' + require('path').resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(1200);
+  await p.goto(require('url').pathToFileURL(require('path').resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(1200);
   // --- 1. presets via the dialog (preview + creation)
   for (const type of ['continents', 'pangaea', 'twin', 'inland', 'archipelago', 'highlands']) {
     await p.selectOption('#nwType', type); await p.waitForTimeout(500);

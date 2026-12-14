@@ -1,7 +1,7 @@
 const { chromium } = require('playwright');
 (async () => { const b = await chromium.launch(); const p = await b.newPage();
  p.on('pageerror', e => console.log('ERR', e.message, (e.stack||'').split('\n')[1]));
- await p.goto('file://' + require('path').resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(800);
+ await p.goto(require('url').pathToFileURL(require('path').resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(800);
  for (const seed of [1077, 2001, 3003, 4004]) {
  const r = await p.evaluate((seed) => { closeModal(); newGame({ seed, size: 'small', type: 'continents', civs: 7, rival: 'cunning', goal: 'empire' }); buildTerrainCanvas(); afterLoadOrStart(); G._noCards = true; fateChooses(); setSpeed(0);
    const out = [];

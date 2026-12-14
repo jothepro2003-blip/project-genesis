@@ -1,9 +1,9 @@
 const { chromium } = require('playwright'); const path = require('path');
 (async () => {
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await chromium.launch({ args: require('./env').args });
   const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
-  await p.goto('file://' + path.resolve(__dirname, '../../index.html')); await p.waitForTimeout(1500);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../index.html')).href); await p.waitForTimeout(1500);
   await p.evaluate(() => { closeModal(); newGame({ seed: 4242, size: 'medium', type: 'continents', civs: 8, sandbox: true, goal: 'none' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; for (let k = 0; k < 12 * 200; k++) simTick(); const c = G.cities[0]; R.cam.x = c.x; R.cam.y = c.y; R.cam.z = 20; });
   await p.waitForTimeout(1500);
   const res = [];
@@ -15,14 +15,16 @@ const { chromium } = require('playwright'); const path = require('path');
   let s1 = await p.evaluate(() => ({ x: R.cam.x, y: R.cam.y, yaw: G3.getYaw(), menu: !!document.querySelector('#ctxmenu') }));
   ok('right-drag turns the map, no pan, no menu', Math.abs(s1.yaw - s0.yaw) > 0.5 && Math.abs(s1.x - s0.x) < 0.01 && !s1.menu, { s0, s1 });
   // a plain right-click still opens the menu
-  await p.mouse.click(800, 450, { button: 'right' }); await p.waitForTimeout(300);
+  // on the city, so there is a nation under the cursor however far the turn went (the menu only opens on a nation)
+  const rc = await p.evaluate(() => { const c = G.cities[0]; return w2s(c.x + 0.5, c.y + 0.5); });
+  await p.mouse.click(rc[0], rc[1], { button: 'right' }); await p.waitForTimeout(300);
   ok('right-click opens the menu', await p.evaluate(() => !!document.querySelector('#ctxmenu')), {});
   await p.keyboard.press('Escape');
   // clicking still selects a city after turning
   const sel = await p.evaluate(() => { const c = G.cities[0]; const [sx, sy] = w2s(c.x + 0.5, c.y + 0.5); return [sx, sy]; });
   await p.mouse.click(sel[0], sel[1]); await p.waitForTimeout(300);
   ok('click selects a city on the turned map', await p.evaluate(() => !!(R.sel && R.sel.type === 'city')), {});
-  await p.screenshot({ path: '/home/user/shots3d/cam_ui.png' });
+  await p.screenshot({ path: require('./env').shots() + '/cam_ui.png' });
   // grab-the-ground panning on a turned, tilted view: the spot pressed stays under the cursor
   await p.evaluate(() => { G3.setView(2.2, 0.2); const c = G.cities[2]; R.cam.x = c.x; R.cam.y = c.y; R.cam.z = 24; select(null); });
   await p.waitForTimeout(400);
@@ -43,6 +45,6 @@ const { chromium } = require('playwright'); const path = require('path');
   await p.evaluate(() => { const c = G.cities[5]; G3.cine({ x: c.x, yy: c.y, text: 'test', cat: 'war' }); });
   await p.waitForTimeout(3500);
   const z = await p.evaluate(() => R.cam.z); ok('chronicle camera zooms in on an event', z > 22, { z });
-  await p.screenshot({ path: '/home/user/shots3d/cam_cine.png' });
+  await p.screenshot({ path: require('./env').shots() + '/cam_cine.png' });
   console.log(res.join('\n')); console.log('errors', errs.slice(0, 3)); await b.close();
 })();

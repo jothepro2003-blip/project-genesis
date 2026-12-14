@@ -4,7 +4,7 @@ const strats = (process.argv[2] || 'passive,spam,champion').split(','), nSeeds =
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message + ' @ ' + (e.stack || '').split('\n')[1]));
-  await p.goto('file://' + require('path').resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(800);
+  await p.goto(require('url').pathToFileURL(require('path').resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(800);
   const pers = ['wrathful', 'trickster', 'benevolent', 'cunning'];
   const res = [];
   for (const strat of strats) for (let s = 0; s < nSeeds; s++) {

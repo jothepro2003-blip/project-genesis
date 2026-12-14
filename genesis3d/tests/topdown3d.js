@@ -2,11 +2,11 @@
 // Needs http (python3 -m http.server 8765 in the repo root) for the War Room models.
 const { chromium } = require('playwright');
 (async () => {
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await chromium.launch({ args: require('./env').args });
   const p = await b.newPage({ viewport: { width: 1200, height: 750 } }); const errs = []; p.on('pageerror', e => errs.push(String(e)));
   await p.goto(process.env.URL || 'http://localhost:8765/index.html'); await p.waitForTimeout(2500);
   await p.evaluate(() => { localStorage.removeItem('genesis.war3d'); closeModal(); newGame({ seed: 4242, size: 'medium', type: 'continents', civs: 8, sandbox: true, goal: 'none' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); document.querySelectorAll('.panel,#side,#chron,#legend,.toast').forEach(e => e.style.visibility = 'hidden'); });
-  const out = process.argv[2] || '/home/user/shots3d/top'; const res = {};
+  const out = process.argv[2] || require('./env').shots('top'); const res = {};
   for (const war of [true, false]) {
     await p.evaluate(w => G3.setWarRoom(w), war);
     if (war) for (let i = 0; i < 30; i++) { if (await p.evaluate(() => G3.warRoomGLB())) break; await p.waitForTimeout(1000); }

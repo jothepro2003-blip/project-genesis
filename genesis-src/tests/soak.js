@@ -1,7 +1,7 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true });
 // Real-loop soak: speed 5, random UI interaction, save/load cycles. Records page errors, stalls and loop death.
 const { chromium } = require('playwright');
-const url = process.argv[2] || 'file://' + require('path').resolve(__dirname, '../../ProjectGenesis.html');
+const url = process.argv[2] || require('url').pathToFileURL(require('path').resolve(__dirname, '../../ProjectGenesis.html')).href;
 const secs = +(process.argv[3] || 180), size = process.argv[4] || 'small', seed = +(process.argv[5] || 777);
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 } });

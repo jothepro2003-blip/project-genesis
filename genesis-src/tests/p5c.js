@@ -6,7 +6,7 @@ const results = []; const ok = (name, pass, info) => { results.push(pass); conso
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1400, height: 860 } });
   const errs = []; p.on('pageerror', e => errs.push(String(e)));
-  await p.goto('file://' + path.resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(700);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(700);
   await p.evaluate(() => { closeModal(); newGame({ seed: 4004, size: 'small', type: 'continents', civs: 7, goal: 'dominion', rival: 'wrathful' }); buildTerrainCanvas(); afterLoadOrStart(); fateChooses(); setSpeed(0); G._noCards = true; while (G.year < 160) simTick(); });
 
   // 1) income: the tithe is paid in gold and counted as belief; above 45 a year counts half

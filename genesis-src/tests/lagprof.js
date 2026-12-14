@@ -4,7 +4,7 @@ const { chromium } = require('playwright'); const path = require('path');
 const size = process.argv[2] || 'medium', bustle = process.argv[3] || 'calm';
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
-  await p.goto('file://' + path.resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(700);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(700);
   await p.evaluate(([size, bustle]) => { closeModal(); if (typeof setBustle === 'function') setBustle(bustle); newGame({ seed: 777, size, type: 'continents', civs: 8, sandbox: true, goal: 'none' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; while (G.year < 400) simTick();
     window._ft = []; let last = performance.now(); const f = t => { window._ft.push(t - last); last = t; requestAnimationFrame(f); }; requestAnimationFrame(f);
     window._lt = []; try { new PerformanceObserver(l => { for (const e of l.getEntries()) window._lt.push(e.duration); }).observe({ entryTypes: ['longtask'] }); } catch (e) { } }, [size, bustle]);

@@ -5,7 +5,7 @@ let pass = 0, fail = 0; const ok = (name, c, info) => { console.log((c ? 'PASS '
 (async () => {
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1300, height: 820 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
-  const file = 'file://' + path.resolve(__dirname, '../../ProjectGenesis.html');
+  const file = require('url').pathToFileURL(path.resolve(__dirname, '../../ProjectGenesis.html')).href;
   await p.goto(file); await p.waitForTimeout(700);
 
   // 0) the world generator is untouched: oil is laid with its own random sequence, every other deposit is where it was
@@ -13,7 +13,7 @@ let pass = 0, fail = 0; const ok = (name, c, info) => { console.log((c ? 'PASS '
   const old = await (async () => {
     const q = await b.newPage(); const f = path.resolve(__dirname, '../../ProjectGenesis.html');
     // rebuild the same world with oil switched off, in a fresh page
-    await q.goto('file://' + f); await q.waitForTimeout(500);
+    await q.goto(require('url').pathToFileURL(f).href); await q.waitForTimeout(500);
     const r = await q.evaluate(() => { const po = placeOil, pf = window.oilFloor; window.placeOil = undefined; window.oilFloor = undefined; try { genWorld({ seed: 4242, size: 'medium', type: 'continents' }); } finally { window.placeOil = po; window.oilFloor = pf; } return Array.from(M.res); });
     await q.close(); return r;
   })();

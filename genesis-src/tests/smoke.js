@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: W, height: H } });
   const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message + ' ' + (e.stack||'').split('\n')[1])); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-  await p.goto('file://' + require('path').resolve(__dirname, '../../ProjectGenesis.html')); await p.waitForTimeout(1500);
+  await p.goto(require('url').pathToFileURL(require('path').resolve(__dirname, '../../ProjectGenesis.html')).href); await p.waitForTimeout(1500);
   await p.screenshot({ path: require('path').join(__dirname, 'out') + '/' + 's_dialog.png' });
   await p.click('#nwGo'); await p.waitForTimeout(500);
   await p.evaluate(() => { for (let i = 0; i < 12 * 120; i++) simTick(); });

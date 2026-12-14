@@ -1,0 +1,5 @@
+# Keep LF everywhere (Windows checkouts too) so the .sh builds and their output match Linux.
+* text=auto eol=lf
+*.glb binary
+*.png binary
+*.jpg binary

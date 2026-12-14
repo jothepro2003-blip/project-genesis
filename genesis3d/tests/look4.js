@@ -1,12 +1,12 @@
 const { chromium } = require('playwright'); const path = require('path');
 (async () => {
-  const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const b = await chromium.launch({ args: require('./env').args });
   const p = await b.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: +(process.env.DSF || 1) });
   const errs = []; p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-  await p.goto('file://' + path.resolve(__dirname, '../../index.html')); await p.waitForTimeout(1500);
+  await p.goto(require('url').pathToFileURL(path.resolve(__dirname, '../../index.html')).href); await p.waitForTimeout(1500);
   await p.evaluate(() => { closeModal(); newGame({ seed: 4242, size: 'medium', type: 'continents', civs: 8, sandbox: true, goal: 'none' }); buildTerrainCanvas(); afterLoadOrStart(); setSpeed(0); G._noCards = true; G.month = 4; for (let k = 0; k < 12 * 200; k++) simTick(); document.querySelectorAll('.panel,#side,#chron,#legend').forEach(e => e.style.visibility = 'hidden'); });
   await p.waitForTimeout(2500);
-  const out = process.argv[2] || '/home/user/shots3d/r3'; require('fs').mkdirSync(out, { recursive: true });
+  const out = process.argv[2] || require('./env').shots('r3'); require('fs').mkdirSync(out, { recursive: true });
   const views = {
     world: () => { fitCamera(); R.cam.z *= 0.75; G3.setView(0, 0); },
     region: () => { const c = G.cities.slice().sort((a, b) => b.pop - a.pop)[1]; R.cam.x = c.x; R.cam.y = c.y + 2; R.cam.z = 14; G3.setView(0.4, 0.05); },
