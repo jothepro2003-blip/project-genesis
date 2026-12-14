@@ -386,8 +386,9 @@ function borderGlow() {
   if (!_glowCv || _glowCv.width !== GW || _glowCv.height !== GH) { _glowCv = document.createElement('canvas'); _glowCv.width = GW; _glowCv.height = GH; if (_bgTex) _bgTex.dispose(); _bgTex = null; }
   const g = _glowCv.getContext('2d'); g.clearRect(0, 0, GW, GH); g.imageSmoothingEnabled = true; g.globalCompositeOperation = 'lighter';
   const blur = 'filter' in g;
-  if (blur) { g.filter = 'blur(2.5px)'; g.globalAlpha = 0.8; g.drawImage(_lineCv, 0, 0, GW, GH); g.filter = 'blur(1px)'; g.globalAlpha = 0.8; g.drawImage(_lineCv, 0, 0, GW, GH); g.filter = 'none'; }
-  else { const sm = document.createElement('canvas'); sm.width = Wt; sm.height = Ht; const sc = sm.getContext('2d'); sc.drawImage(_lineCv, 0, 0, Wt, Ht); g.globalAlpha = 0.8; g.drawImage(sm, 0, 0, GW, GH); }
+  // a narrow, faint halo (it was 2.5px at 0.8, which spread a bright fog over dark land at night)
+  if (blur) { g.filter = 'blur(1.6px)'; g.globalAlpha = 0.5; g.drawImage(_lineCv, 0, 0, GW, GH); g.filter = 'blur(0.8px)'; g.globalAlpha = 0.6; g.drawImage(_lineCv, 0, 0, GW, GH); g.filter = 'none'; }
+  else { const sm = document.createElement('canvas'); sm.width = Wt; sm.height = Ht; const sc = sm.getContext('2d'); sc.drawImage(_lineCv, 0, 0, Wt, Ht); g.globalAlpha = 0.5; g.drawImage(sm, 0, 0, GW, GH); }
   g.globalAlpha = 0.9; g.drawImage(_lineCv, 0, 0, GW, GH); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
   if (!_bgTex) { _bgTex = new THREE.CanvasTexture(_glowCv); _bgTex.flipY = false; _bgTex.colorSpace = THREE.SRGBColorSpace; uBGlowTex.value = _bgTex; }
   _bgTex.needsUpdate = true;
@@ -1872,7 +1873,8 @@ const DN = { el: 0.62, nt: 0, du: 0, on: true, t0: 0.08, fixed: null };
 try { DN.on = localStorage.getItem('genesis.daynight') !== '0'; } catch (_) { }
 const DN_DAY = { sun: 0xffe6c4, si: 2.15, sky: 0xb3c3d4, gnd: 0x4a3f2c, hi: 1.05, fog: 0xb4c0c8, top: 0x4f6d8c, hor: 0xb4c0c8, dim: [1, 1, 1], gl: [1, 1, 1] };
 const DN_DUSK = { sun: 0xff9a55, si: 1.7, sky: 0xc89a82, gnd: 0x4a3226, hi: 0.85, fog: 0xc89878, top: 0x46557e, hor: 0xe3a273, dim: [0.86, 0.74, 0.68], gl: [1.2, 0.75, 0.45] };
-const DN_NIGHT = { sun: 0x9db4e6, si: 0.55, sky: 0x40507a, gnd: 0x12141c, hi: 0.42, fog: 0x1d2537, top: 0x08101f, hor: 0x223049, dim: [0.3, 0.36, 0.52], gl: [0.7, 0.82, 1.05] };
+// night is moonlight, not black: the land stays readable in a cool blue-grey light
+const DN_NIGHT = { sun: 0xa9bde6, si: 0.95, sky: 0x51648f, gnd: 0x272d3b, hi: 0.78, fog: 0x2a344b, top: 0x0e1830, hor: 0x2e3d5a, dim: [0.46, 0.52, 0.68], gl: [0.7, 0.82, 1.05] };
 const _c1 = new THREE.Color(), _c2 = new THREE.Color(), _c3 = new THREE.Color();
 function dnPhase(t) { // -> [night 0..1, dusk glow 0..1]
   if (t < 0.66) return [0, 0];
@@ -1892,7 +1894,7 @@ function dnPush() { // some materials copy their uniforms when built (those with
     if (!m || !m.uniforms) continue; if (m.uniforms.uDim && m.uniforms.uDim !== uDim) m.uniforms.uDim.value.copy(uDim.value); if (m.uniforms.uGlint && m.uniforms.uGlint !== uGlint) m.uniforms.uGlint.value.copy(uGlint.value);
   }
 }
-const BGLOW_DAY = 0.5, BGLOW_NIGHT = 1.05; // how strongly the borders glow by day and at night
+const BGLOW_DAY = 0.5, BGLOW_NIGHT = 0.65; // how strongly the borders glow by day and at night
 function dayNight() {
   if (G3.war) { uBGlow.value = BGLOW_DAY; uDim.value.setRGB(1, 1, 1); uGlint.value.setRGB(1, 1, 1); DN.el = 0.62; dnPush(); if (nightLights) nightLights.visible = false; return; }
   const t = DN.fixed != null ? DN.fixed : ((R.time || 0) / 420 + DN.t0) % 1;

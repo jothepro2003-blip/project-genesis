@@ -9953,7 +9953,7 @@ window.addEventListener('load', () => {
 
 </script>
 <script>(() => {
-  // ../../genesis3d/node_modules/three/build/three.core.js
+  // node_modules/three/build/three.core.js
   var REVISION = "187";
   var CullFaceNone = 0;
   var CullFaceBack = 1;
@@ -32477,7 +32477,7 @@ window.addEventListener('load', () => {
     }
   }
 
-  // ../../genesis3d/node_modules/three/build/three.module.js
+  // node_modules/three/build/three.module.js
   function WebGLAnimation() {
     let context = null;
     let isAnimating = false;
@@ -43863,7 +43863,7 @@ void main() {
     }
   };
 
-  // ../../genesis3d/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js
+  // node_modules/three/examples/jsm/utils/BufferGeometryUtils.js
   function mergeGeometries(geometries, useGroups = false) {
     const isIndexed = geometries[0].index !== null;
     const attributesUsed = new Set(Object.keys(geometries[0].attributes));
@@ -44077,7 +44077,7 @@ void main() {
     }
   }
 
-  // ../../genesis3d/node_modules/three/examples/jsm/utils/SkeletonUtils.js
+  // node_modules/three/examples/jsm/utils/SkeletonUtils.js
   function clone(source) {
     const sourceLookup = /* @__PURE__ */ new Map();
     const cloneLookup = /* @__PURE__ */ new Map();
@@ -44107,7 +44107,7 @@ void main() {
     }
   }
 
-  // ../../genesis3d/node_modules/three/examples/jsm/loaders/GLTFLoader.js
+  // node_modules/three/examples/jsm/loaders/GLTFLoader.js
   var GLTFLoader = class extends Loader {
     /**
      * Constructs a new glTF loader.
@@ -46723,7 +46723,7 @@ void main() {
     });
   }
 
-  // ../../genesis3d/node_modules/three/examples/jsm/environments/RoomEnvironment.js
+  // node_modules/three/examples/jsm/environments/RoomEnvironment.js
   var RoomEnvironment = class extends Scene {
     constructor() {
       super();
@@ -47631,11 +47631,11 @@ ${BUMP_GLSL}`).replace("#include <emissivemap_fragment>", `#include <emissivemap
     g.globalCompositeOperation = "lighter";
     const blur = "filter" in g;
     if (blur) {
-      g.filter = "blur(2.5px)";
-      g.globalAlpha = 0.8;
+      g.filter = "blur(1.6px)";
+      g.globalAlpha = 0.5;
       g.drawImage(_lineCv, 0, 0, GW, GH);
-      g.filter = "blur(1px)";
-      g.globalAlpha = 0.8;
+      g.filter = "blur(0.8px)";
+      g.globalAlpha = 0.6;
       g.drawImage(_lineCv, 0, 0, GW, GH);
       g.filter = "none";
     } else {
@@ -47644,7 +47644,7 @@ ${BUMP_GLSL}`).replace("#include <emissivemap_fragment>", `#include <emissivemap
       sm.height = Ht;
       const sc = sm.getContext("2d");
       sc.drawImage(_lineCv, 0, 0, Wt, Ht);
-      g.globalAlpha = 0.8;
+      g.globalAlpha = 0.5;
       g.drawImage(sm, 0, 0, GW, GH);
     }
     g.globalAlpha = 0.9;
@@ -50430,7 +50430,7 @@ ${BUMP_GLSL}`).replace("#include <emissivemap_fragment>", `#include <emissivemap
   }
   var DN_DAY = { sun: 16770756, si: 2.15, sky: 11781076, gnd: 4865836, hi: 1.05, fog: 11845832, top: 5205388, hor: 11845832, dim: [1, 1, 1], gl: [1, 1, 1] };
   var DN_DUSK = { sun: 16751189, si: 1.7, sky: 13146754, gnd: 4862502, hi: 0.85, fog: 13146232, top: 4609406, hor: 14918259, dim: [0.86, 0.74, 0.68], gl: [1.2, 0.75, 0.45] };
-  var DN_NIGHT = { sun: 10335462, si: 0.55, sky: 4214906, gnd: 1184796, hi: 0.42, fog: 1910071, top: 528415, hor: 2240585, dim: [0.3, 0.36, 0.52], gl: [0.7, 0.82, 1.05] };
+  var DN_NIGHT = { sun: 11124198, si: 0.95, sky: 5334159, gnd: 2567483, hi: 0.78, fog: 2765899, top: 923696, hor: 3030362, dim: [0.46, 0.52, 0.68], gl: [0.7, 0.82, 1.05] };
   var _c1 = new Color();
   var _c2 = new Color();
   var _c3 = new Color();
@@ -50464,7 +50464,7 @@ ${BUMP_GLSL}`).replace("#include <emissivemap_fragment>", `#include <emissivemap
     }
   }
   var BGLOW_DAY = 0.5;
-  var BGLOW_NIGHT = 1.05;
+  var BGLOW_NIGHT = 0.65;
   function dayNight() {
     if (G3.war) {
       uBGlow.value = BGLOW_DAY;

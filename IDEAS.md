@@ -31,6 +31,7 @@ Marks: ★ = you love it · ? = maybe, decide later · (designer) = needs models
 - ✔ **Concrete wall redesign:** arrived 2026-12-12 with a matching tower (Patch 7.5).
 - ✔ **War Room v3:** baked room from Blender, in the game 2026-12-14 (Patch 7.14), drawn unlit with flickering candles.
 - ✔ **Patch 7.15 (2026-12-14):** War Room seen from above, glowing borders, smaller town lights, age-locked panel buttons, far islands that match the map.
+- ✔ **Patch 7.16 (2026-12-13):** nights are moonlit instead of near-black; the night border glow is about 38% weaker with a narrower halo. Ideas left: let the owner judge the night in play (it may want to go a touch darker or bluer); a moon in the sky.
 
 ## Found while testing
 - **Treasuries after fewer cities:** with fewer, bigger nations the median treasury at year 420 went up (one test seed: 21k → 64k; others mixed). The richest stay under 1M. Watch it; trim gold if nations sit on piles.
